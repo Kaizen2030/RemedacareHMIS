@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ageInYears, doseMg, egfrCkdEpi2021, identifyDrugs, runCds, timesPerDay } from './cds'
+import { ageInYears, doseMg, egfrCkdEpi2021, identifyDrugs, runCds, timesPerDay, pharmacyCdsAlerts } from './cds'
 
 const rules = (alerts) => alerts.map((a) => `${a.severity}:${a.rule}`)
 const rx = (drug_name, dosage = '', frequency = '') => ({ drug_name, dosage, frequency })
@@ -86,5 +86,9 @@ describe('runCds', () => {
   })
   it('abnormal potassium with drugs that raise it', () => {
     expect(rules(runCds({ rows: [rx('Spironolactone')], labs: { potassium: 5.9 }, patient: { age: 60 } }))).toContain('danger:lab_potassium')
+  })
+  it('pharmacy check reads the generic name too, so an unknown brand still triggers the allergy alert', () => {
+    const alerts = pharmacyCdsAlerts({ allergies: 'Penicillin', drugs: [] }, [{ rx: { id: 'r1', drug_name: 'Zyclav 625', generic_name: 'Amoxicillin' }, inventoryItem: null }])
+    expect(alerts.some((a) => a.rule === 'allergy' && a.severity === 'danger')).toBe(true)
   })
 })

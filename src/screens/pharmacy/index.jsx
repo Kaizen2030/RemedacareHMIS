@@ -23,6 +23,7 @@ import { notifySentToCashier, unpaidInvoiceFields } from '../../utils/payments/i
 import { buildQuoteMap, checkPaidQuoteMatches, findQuoteFor, QUOTE_NOTE_PATTERN, QUOTE_PREFIX, quoteState } from '../../utils/pharmacyQuotes'
 import { loadHospitalInteractions, pharmacyCdsAlerts, runCds } from '../../utils/cds'
 import { notifyError, notifyFromLegacyAlert, notifyInfo, notifySuccess, notifyWarning } from '../../notifications'
+import { openConfirmDialog } from '../../confirmDialog'
 import { controlledShortfalls, fefoIssue, recordControlledIssues } from '../../utils/pharmacyDispense'
 
 const PAYMENT_OPTIONS = [
@@ -116,18 +117,6 @@ function matchesAllergyDrug(allergyText = '', drugName = '', genericName = '') {
   return candidates.some(candidate => candidate && (candidate.includes(allergy) || allergy.includes(candidate)))
 }
 
-function extractAllergyWarnings(allergies, items = []) {
-  const allergyList = String(allergies || '')
-    .split(/[,;\n]/)
-    .map(item => item.trim())
-    .filter(Boolean)
-
-  return allergyList.flatMap(allergy =>
-    items
-      .filter(item => matchesAllergyDrug(allergy, item.rx?.drug_name, item.inventoryItem?.generic_name || item.rx?.generic_name))
-      .map(item => `${item.rx?.drug_name || item.inventoryItem?.drug_name}: recorded allergy "${allergy}"`),
-  )
-}
 
 function getRxStatus(rx) {
   if (rx.status) return rx.status
@@ -836,7 +825,18 @@ function substitutionNote(rx) {
   return match ? { from: match[1], to: match[2], reason: match[3] } : null
 }
 
-function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, onApprove, onReject, onRelease, onSubstitute }) {
+// Allergy alerts (drug classes and cross-reactions included) for each line, by prescription id.
+function allergyAlertsByRx(group) {
+  const items = (group?.drugs || []).map(rx => ({ rx, inventoryItem: null }))
+  const byId = {}
+  pharmacyCdsAlerts(group, items).filter(alert => alert.rule.startsWith('allergy')).forEach(alert => {
+    const rx = items[alert.rowIndex]?.rx
+    if (rx) (byId[rx.id] = byId[rx.id] || []).push(alert)
+  })
+  return byId
+}
+
+function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, onApprove, onReject, onRelease, onSubstitute, allergyAlerts = [] }) {
   const status = getRxStatus(rx)
   const swapped = substitutionNote(rx)
   const canSwap = onSubstitute && (status === 'Pending' || (status === 'Approved' && !meta.quote))
@@ -870,6 +870,12 @@ function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, 
               ? <Badge color="green" label={`Paid at cashier · ${meta.quote.invoice_no}`} />
               : <Badge color="yellow" label={`Awaiting payment · ${formatKES(meta.quote.balance_kes)} · ${meta.quote.invoice_no}`} />)}
           </div>
+          {allergyAlerts.length > 0 && (
+            <div role="alert" style={{ marginTop: '8px', padding: '7px 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700, lineHeight: 1.5,
+              background: allergyAlerts.some(alert => alert.severity === 'danger') ? C.dangerL : C.warnL, color: allergyAlerts.some(alert => alert.severity === 'danger') ? C.danger : C.warn }}>
+              {allergyAlerts.map(alert => <div key={alert.rule + alert.message}>{alert.message}</div>)}
+            </div>
+          )}
           {swapped && (
             <div style={{ marginTop: '8px', fontSize: '12px', color: C.blue, fontWeight: 600 }}>
               Substitute for {swapped.from} · {swapped.reason}
@@ -980,6 +986,7 @@ function PatientGroupCard({
     if (status === 'Released') releasedAmount += meta.lineTotal
   })
 
+  const allergyByRx = allergyAlertsByRx(group)
   const pendingDrugs = group.drugs.filter(rx => getRxStatus(rx) === 'Pending')
   const approvedDrugs = group.drugs.filter(rx => getRxStatus(rx) === 'Approved')
   const needsReview = counts.Released > 0 && (counts.Pending > 0 || counts.Approved > 0 || counts.Rejected > 0)
@@ -1111,6 +1118,7 @@ function PatientGroupCard({
                 onReject={onReject}
                 onRelease={selectedRx => onRelease(group, [selectedRx])}
                 onSubstitute={onSubstitute ? selectedRx => onSubstitute(selectedRx, group) : null}
+                allergyAlerts={allergyByRx[rx.id] || []}
               />
             ))}
           </div>
@@ -1906,6 +1914,17 @@ export default function Pharmacy() {
     if (!pharmacistName.trim()) {
       notifyWarning('Select the pharmacist handling this queue before approving.')
       return
+    }
+
+    // A line the patient may be allergic to is approved only after the pharmacist confirms.
+    const allergyLines = rxList.flatMap(rx => {
+      const group = grouped.find(item => item.drugs.some(line => line.id === rx.id))
+      return (allergyAlertsByRx(group)[rx.id] || []).filter(alert => alert.severity === 'danger').map(alert => alert.message)
+    })
+    if (allergyLines.length > 0) {
+      const ok = await openConfirmDialog(`${allergyLines.join('\n')}\n\nApprove anyway? Only if the prescriber has confirmed it is safe.`, { title: 'Allergy alert', confirmLabel: 'Approve anyway' })
+      if (!ok) return
+      await logAudit(supabase, { hospitalId, userRole, action: 'allergy_alert_overridden', targetTable: 'prescriptions', targetId: rxList.map(rx => rx.id).join(','), details: { pharmacist: pharmacistName.trim(), alerts: allergyLines } })
     }
 
     const { eligible, blocked } = validateApprovalItems(rxList)

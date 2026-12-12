@@ -102,7 +102,7 @@ export function runCds({ rows = [], patient = {}, activeMeds = [], labs = {}, ex
   const allergyText = norm(patient.allergies)
   const noAllergy = /^\s*(nil|none|nkda|no known|n\/a|-)?\s*$/i.test(String(patient.allergies || '').trim())
 
-  const items = rows.map((r, rowIndex) => ({ rowIndex, row: r, drugs: identifyDrugs(r?.drug_name) })).filter((x) => String(x.row?.drug_name || '').trim())
+  const items = rows.map((r, rowIndex) => ({ rowIndex, row: r, drugs: identifyDrugs([r?.drug_name, r?.generic_name].filter(Boolean).join(' ')) })).filter((x) => String(x.row?.drug_name || '').trim())
   const active = activeMeds.map((name) => ({ name, drugs: identifyDrugs(name) })).filter((x) => x.drugs.length)
 
   for (const { rowIndex, row, drugs } of items) {
@@ -216,7 +216,13 @@ export function pharmacyCdsAlerts(group = {}, items = []) {
   const recent = (group?.drugs || []).filter((rx) => !ids.has(rx.id) && (rx.status === 'Released' || rx.dispensed_at)
     && Date.now() - new Date(rx.dispensed_at || rx.created_at || 0).getTime() < 30 * 86400000)
   return runCds({
-    rows: items.map((i) => ({ drug_name: i?.inventoryItem?.drug_name || i?.rx?.drug_name, dosage: i?.rx?.dosage, frequency: i?.rx?.frequency })),
+    // The generic name is read too, so a brand the list does not know is still recognised by its generic.
+    rows: items.map((i) => ({
+      drug_name: i?.inventoryItem?.drug_name || i?.rx?.drug_name,
+      generic_name: i?.inventoryItem?.generic_name || i?.rx?.generic_name,
+      dosage: i?.rx?.dosage,
+      frequency: i?.rx?.frequency,
+    })),
     patient: { allergies: group?.allergies, age: group?.age, sex: group?.gender, weight_kg: group?.latestVitals?.weight_kg },
     activeMeds: recent.map((rx) => rx.drug_name),
   })

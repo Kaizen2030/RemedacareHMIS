@@ -14,6 +14,7 @@ const record = {
 }
 
 let calls
+const BACK = 'Home'
 beforeEach(() => {
   calls = []
   try { sessionStorage.clear() } catch { /* ignore */ }
@@ -42,15 +43,20 @@ describe('patient portal page', () => {
     expect(await screen.findByText('That code is not right.')).toBeTruthy()
     fireEvent.change(screen.getByLabelText(/Code for/), { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    // The portal opens on a home menu; each part of the record is one tap away.
+    fireEvent.click(await screen.findByRole('button', { name: /Test results/ }))
     expect(await screen.findByText('Hb 12.1')).toBeTruthy()
     expect(screen.getByText('Please discuss this result with your clinician.')).toBeTruthy()
-    expect(screen.getByText(/Pay at the cashier at Hosp A/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: BACK }))
+    fireEvent.click(await screen.findByRole('button', { name: /Bills/ }))
+    expect(await screen.findByText(/Pay at the cashier at Hosp A/)).toBeTruthy()
     expect(calls.find((c) => c.body.action === 'summary').auth).toBe('Bearer rcp_test')
   })
   it('cancels an appointment after confirming', async () => {
     sessionStorage.setItem('rc-portal-token', 'rcp_test')
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<PatientPortal />)
+    fireEvent.click(await screen.findByRole('button', { name: /Appointments/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
     expect(await screen.findByText('Appointment cancelled.')).toBeTruthy()
     expect(calls.find((c) => c.body.action === 'cancel_appointment').body).toMatchObject({ patient_id: 'p1', appointment_id: 'a1' })

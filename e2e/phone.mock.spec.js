@@ -180,6 +180,7 @@ test.describe('phone layout', () => {
   test('pharmacy: patient list with weight, height and waiting time; a missing drug is substituted', async ({ page }) => {
     const db = new MockSupabase()
     seed(db)
+    db.tables.staff.push({ id: 's2', hospital_id: HOSPITAL_ID, full_name: 'Peter Kiprop', role: 'Pharmacist', department: 'Pharmacy', status: 'Active' })
     await db.install(page)
     await page.goto('/#/pharmacy')
     const list = page.getByLabel('Pharmacy patients')
@@ -194,6 +195,12 @@ test.describe('phone layout', () => {
     await expect(summary).toContainText('Penicillin')
     await summary.getByRole('button', { name: /History: 1 earlier visit/ }).click()
     await expect(summary).toContainText('Uncomplicated malaria')
+    // Penicillin allergy: the amoxicillin line warns, and approving it needs a confirmation.
+    await expect(page.getByRole('alert').filter({ hasText: /Amoxicillin 500mg: patient allergy recorded/ })).toBeVisible()
+    await page.getByRole('button', { name: 'Approve', exact: true }).click()
+    await expect(page.getByText('Approve anyway? Only if the prescriber has confirmed it is safe.', { exact: false })).toBeVisible()
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+    expect(db.tables.prescriptions.find(rx => rx.id === 'rx1').status).toBe('Pending')
     await page.getByRole('button', { name: 'Substitute' }).click()
     const dialog = page.getByRole('dialog', { name: 'Substitute drug' })
     await expect(dialog.getByRole('button', { name: /Amoxil 500mg/ })).toBeVisible()
