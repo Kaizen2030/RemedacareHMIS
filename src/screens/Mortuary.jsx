@@ -9,6 +9,8 @@ import { daysInStorage } from '../utils/morgue'
 import { unpaidInvoiceFields } from '../utils/payments/invoices'
 import { buildWorkflowInvoiceNote, createServiceLine, stringifyServiceLines } from '../utils/workflowBilling'
 import { C, Chip, s } from './ncd/ui'
+import PaginationBar from '../components/PaginationBar'
+import { fetchAll, usePaged } from '../utils/fetchAll'
 
 const friendly = (e) => {
   const m = e?.message || String(e || '')
@@ -28,13 +30,13 @@ export default function Mortuary() {
   const [err, setErr] = useState('')
   const load = useCallback(async () => {
     if (!hospitalId) return
-    let q = supabase.from('mortuary_bodies').select('*').eq('hospital_id', hospitalId).order('admitted_at', { ascending: false }).limit(300)
-    q = tab === 'released' ? q.in('status', ['released', 'transferred']) : q.in('status', ['in_storage', 'release_requested'])
-    const { data, error } = await q
+    const { data, error } = await fetchAll(() => supabase.from('mortuary_bodies').select('*').eq('hospital_id', hospitalId)
+      .in('status', tab === 'released' ? ['released', 'transferred'] : ['in_storage', 'release_requested']).order('admitted_at', { ascending: false }).order('id'))
     if (error) setErr(friendly(error)); else { setErr(''); setRows(data || []) }
   }, [hospitalId, tab])
   useEffect(() => { void load() }, [load])
   const body = rows.find((r) => r.id === open)
+  const page = usePaged(rows, 25, tab)
   return (
     <div style={s.page}>
       <div style={{ marginBottom: 12 }}><h1 style={s.h1}>Mortuary</h1><div style={s.sub}>Body register and controlled release. Mortuary fees are paid at the cashier.</div></div>
@@ -48,7 +50,7 @@ export default function Mortuary() {
         <div style={s.card}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr>{['Body no.', 'Name', 'Chamber', 'Admitted', 'Days', 'Place of death', 'Status', ''].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
-            <tbody>{rows.map((r) => {
+            <tbody>{page.items.map((r) => {
               const days = daysInStorage(r.admitted_at)
               return (
                 <tr key={r.id}>
@@ -64,6 +66,7 @@ export default function Mortuary() {
               )
             })}</tbody>
           </table>
+          {rows.length > 25 && <PaginationBar {...page.bar} />}
           {!rows.length && <div style={s.sub}>{tab === 'released' ? 'No releases yet.' : 'No bodies in storage.'}</div>}
         </div>
       )}

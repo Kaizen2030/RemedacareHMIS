@@ -8,6 +8,9 @@ import PatientSearch from '../components/PatientSearch'
 import { localDateKey } from '../utils/scheduling'
 import { C, Chip, s } from './ncd/ui'
 import usePatientAccessLog from '../hooks/useAccessLog'
+import PaginationBar from '../components/PaginationBar'
+import { fetchAll, usePaged } from '../utils/fetchAll'
+import { attachPatients } from '../utils/attachPatients'
 import { ArtVisits, DefaulterTracing, HtsRegister, ProgrammeIndicators } from './hivtb/ProgrammeExtras'
 
 const VL = { suppressed: ['Suppressed', 'green'], llv: ['Low-level viraemia', 'yellow'], unsuppressed: ['Unsuppressed', 'red'], unknown: ['No VL yet', 'gray'] }
@@ -209,13 +212,14 @@ export default function HivTb() {
 
   const load = useCallback(async () => {
     const [a, b, c] = await Promise.all([
-      supabase.from('hiv_art').select('*, patients(full_name, phone, patient_number, age, gender)').eq('hospital_id', hospitalId).order('next_vl_due', { ascending: true, nullsFirst: false }).limit(500),
-      supabase.from('tb_episodes').select('*, patients(full_name, phone, patient_number)').eq('hospital_id', hospitalId).order('diagnosis_date', { ascending: false }).limit(300),
+      fetchAll(() => supabase.from('hiv_art').select('*').eq('hospital_id', hospitalId).order('next_vl_due', { ascending: true, nullsFirst: false }).order('id')),
+      fetchAll(() => supabase.from('tb_episodes').select('*').eq('hospital_id', hospitalId).order('diagnosis_date', { ascending: false }).order('id')),
       supabase.from('case_contacts').select('*, patients:index_patient_id(full_name)').eq('hospital_id', hospitalId).order('created_at', { ascending: false }).limit(300),
     ])
     const e = a.error || b.error
     setErr(e ? (/permission|row-level/i.test(e.message) ? 'HIV and TB records are visible to clinical staff only.' : `Not installed yet (${e.message}). Run docs/sql/08_hiv_tb_maternity.sql.`) : '')
-    setArt(a.data || []); setTb(b.data || []); setContacts(c.data || [])
+    const pf = 'id, full_name, phone, patient_number, age, gender'
+    setArt(await attachPatients(a.data, pf)); setTb(await attachPatients(b.data, pf)); setContacts(c.data || [])
   }, [hospitalId])
   useEffect(() => { if (hospitalId) void load() }, [hospitalId, load])
 
@@ -255,6 +259,10 @@ export default function HivTb() {
   }
   const artRows = art.filter((a) => !filter || (filter === 'overdue' ? a.status === 'active' && a.next_vl_due && a.next_vl_due < t : filter === 'eac' ? a.eac_required : a.status === filter))
 
+  const artPage = usePaged(artRows, 25, filter)
+  const tbPage = usePaged(tb, 25)
+  const contactPage = usePaged(contacts, 25)
+
   return (
     <section style={s.page}>
       <header style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
@@ -284,7 +292,7 @@ export default function HivTb() {
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead><tr>{['Client', 'CCC', 'Regimen', 'Last VL', 'Next VL', 'TPT', 'Status'].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
-              <tbody>{artRows.map((a) => {
+              <tbody>{artPage.items.map((a) => {
                 const [label, tone] = VL[a.vl_status] || VL.unknown
                 const od = a.next_vl_due && a.next_vl_due < t && a.status === 'active'
                 return (
@@ -301,6 +309,7 @@ export default function HivTb() {
               })}</tbody>
             </table>
             {artRows.length === 0 && <div style={{ ...s.sub, padding: 16, textAlign: 'center' }}>No clients in this view.</div>}
+            {artRows.length > 25 && <PaginationBar {...artPage.bar} />}
           </div>
         </div>
       )}
@@ -313,7 +322,7 @@ export default function HivTb() {
         <div style={{ ...s.card, overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr>{['Patient', 'TB no.', 'Type', 'Regimen', 'Started', 'HIV', 'Outcome'].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
-            <tbody>{tb.map((e) => (
+            <tbody>{tbPage.items.map((e) => (
               <tr key={e.id} onClick={() => setOpenTb(e)} style={{ cursor: 'pointer' }}>
                 <td style={s.td}><strong>{e.patients?.full_name}</strong></td><td style={s.td}>{e.tb_number || '—'}</td>
                 <td style={s.td}>{e.disease_site}, {e.confirmation}<div style={s.sub}>{e.patient_type.replace(/_/g, ' ')}</div></td>
@@ -323,6 +332,7 @@ export default function HivTb() {
             ))}</tbody>
           </table>
           {tb.length === 0 && <div style={{ ...s.sub, padding: 16, textAlign: 'center' }}>No TB episodes.</div>}
+          {tb.length > 25 && <PaginationBar {...tbPage.bar} />}
         </div>
       )}
 
@@ -332,7 +342,7 @@ export default function HivTb() {
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead><tr>{['Index client', 'Programme', 'Contact', 'Screened / tested', 'Result', 'Linked'].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
-              <tbody>{contacts.map((c) => (
+              <tbody>{contactPage.items.map((c) => (
                 <tr key={c.id}>
                   <td style={s.td}>{c.patients?.full_name || '—'}</td><td style={s.td}>{c.programme.toUpperCase()}</td>
                   <td style={s.td}><strong>{c.contact_name}</strong><div style={s.sub}>{[c.relationship, c.age_years ? `${c.age_years}y` : null, c.sex, c.phone].filter(Boolean).join(' · ')}</div></td>
@@ -352,6 +362,7 @@ export default function HivTb() {
                 </tr>
               ))}</tbody>
             </table>
+            {contacts.length > 25 && <PaginationBar {...contactPage.bar} />}
           </div>
         </div>
       )}
@@ -424,10 +435,10 @@ export default function HivTb() {
       )}
 
       {openArt && <ArtDrawer key={openArt.id} art={openArt} onClose={() => setOpenArt(null)} onChanged={async () => {
-        await load(); const { data } = await supabase.from('hiv_art').select('*, patients(full_name, phone, patient_number, age, gender)').eq('id', openArt.id).maybeSingle(); if (data) setOpenArt(data)
+        await load(); const { data } = await supabase.from('hiv_art').select('*').eq('id', openArt.id).maybeSingle(); if (data) setOpenArt((await attachPatients([data], 'id, full_name, phone, patient_number, age, gender'))[0])
       }} />}
       {openTb && <TbDrawer key={openTb.id} ep={openTb} onClose={() => setOpenTb(null)} onChanged={async () => {
-        await load(); const { data } = await supabase.from('tb_episodes').select('*, patients(full_name, phone, patient_number)').eq('id', openTb.id).maybeSingle(); if (data) setOpenTb(data)
+        await load(); const { data } = await supabase.from('tb_episodes').select('*').eq('id', openTb.id).maybeSingle(); if (data) setOpenTb((await attachPatients([data], 'id, full_name, phone, patient_number'))[0])
       }} />}
     </section>
   )

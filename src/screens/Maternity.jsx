@@ -10,6 +10,9 @@ import { localDateKey } from '../utils/scheduling'
 import { ancSchedule, gestation, immunisationStatus, partographAnalysis } from '../utils/maternity'
 import { C, Chip, s } from './ncd/ui'
 import usePatientAccessLog from '../hooks/useAccessLog'
+import PaginationBar from '../components/PaginationBar'
+import { fetchAll, usePaged } from '../utils/fetchAll'
+import { attachPatients } from '../utils/attachPatients'
 
 const TABS = [['anc', 'ANC'], ['labour', 'Labour ward'], ['pnc', 'Postnatal'], ['imm', 'Immunisation'], ['registers', 'Registers']]
 const today = () => localDateKey()
@@ -279,13 +282,14 @@ export default function Maternity() {
 
   const load = useCallback(async () => {
     const [a, b, c] = await Promise.all([
-      supabase.from('anc_pregnancies').select('*, patients(full_name, phone, age)').eq('hospital_id', hospitalId).eq('status', 'active').order('next_contact_due', { ascending: true, nullsFirst: false }).limit(500),
-      supabase.from('labour_admissions').select('*, patients(full_name, age)').eq('hospital_id', hospitalId).order('admitted_at', { ascending: false }).limit(100),
-      supabase.from('pnc_visits').select('*, patients(full_name)').eq('hospital_id', hospitalId).order('visit_date', { ascending: false }).limit(100),
+      fetchAll(() => supabase.from('anc_pregnancies').select('*').eq('hospital_id', hospitalId).eq('status', 'active').order('next_contact_due', { ascending: true, nullsFirst: false }).order('id')),
+      supabase.from('labour_admissions').select('*').eq('hospital_id', hospitalId).order('admitted_at', { ascending: false }).limit(100),
+      supabase.from('pnc_visits').select('*').eq('hospital_id', hospitalId).order('visit_date', { ascending: false }).limit(100),
     ])
     const e = a.error || b.error
     setErr(e ? (/permission|row-level/i.test(e.message) ? 'Maternity records are visible to clinical staff only.' : `Not installed yet (${e.message}). Run docs/sql/08_hiv_tb_maternity.sql.`) : '')
-    setPregs(a.data || []); setLabours(b.data || []); setPncs(c.data || [])
+    const pf = 'id, full_name, phone, age'
+    setPregs(await attachPatients(a.data, pf)); setLabours(await attachPatients(b.data, pf)); setPncs(await attachPatients(c.data, pf))
   }, [hospitalId])
   useEffect(() => { if (hospitalId) void load() }, [hospitalId, load])
   useEffect(() => {
@@ -338,6 +342,7 @@ export default function Maternity() {
     tb_notified_bacteriological: 'TB bacteriologically confirmed', tb_hiv_positive: 'TB/HIV co-infected', tb_success: 'TB treatment success',
   }
 
+  const pregPage = usePaged(pregs, 25)
   return (
     <section style={s.page}>
       <header style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
@@ -361,7 +366,7 @@ export default function Maternity() {
         <div style={{ ...s.card, overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr>{['Mother', 'Gestation', 'EDD', 'Next contact', 'Risk flags'].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
-            <tbody>{pregs.map((p) => {
+            <tbody>{pregPage.items.map((p) => {
               const ga = gestation(p.lmp); const od = p.next_contact_due && p.next_contact_due < t
               return (
                 <tr key={p.id} onClick={() => setOpenPreg(p)} style={{ cursor: 'pointer' }}>
@@ -374,6 +379,7 @@ export default function Maternity() {
             })}</tbody>
           </table>
           {pregs.length === 0 && <div style={{ ...s.sub, padding: 16, textAlign: 'center' }}>No active pregnancies.</div>}
+          {pregs.length > 25 && <PaginationBar {...pregPage.bar} />}
         </div>
       )}
 
@@ -478,7 +484,7 @@ export default function Maternity() {
         </Modal>
       )}
       {openPreg && <PregnancyDrawer key={openPreg.id} preg={openPreg} onClose={() => setOpenPreg(null)} onChanged={async () => {
-        await load(); const { data } = await supabase.from('anc_pregnancies').select('*, patients(full_name, phone, age)').eq('id', openPreg.id).maybeSingle(); if (data) setOpenPreg(data)
+        await load(); const { data } = await supabase.from('anc_pregnancies').select('*').eq('id', openPreg.id).maybeSingle(); if (data) setOpenPreg((await attachPatients([data], 'id, full_name, phone, age'))[0])
       }} />}
       {openLabour && <LabourDrawer key={openLabour.id} labour={openLabour} onClose={() => setOpenLabour(null)} onChanged={() => void load()} />}
     </section>

@@ -9,10 +9,11 @@ import { localDateKey } from '../utils/scheduling'
 import { C, Chip, s } from './ncd/ui'
 import { ACCESS_LABEL, COMPLICATIONS, DAYS, adequacy } from '../utils/dialysis'
 import WaterQuality, { WaterAlert } from './dialysis/WaterQuality'
+import { attachPatients, isNotInstalled } from '../utils/attachPatients'
 
 const friendly = (e) => {
   const m = e?.message || String(e || '')
-  if (/does not exist|schema cache|Could not find/i.test(m)) return 'Not installed yet. Run docs/sql/29_dialysis_mortuary.sql in Supabase.'
+  if (isNotInstalled(e)) return 'Not installed yet. Run docs/sql/29_dialysis_mortuary.sql in Supabase.'
   if (/row-level|permission/i.test(m)) return 'Only clinical staff can use the dialysis unit screen.'
   if (/duplicate key|unique/i.test(m)) return 'Already registered.'
   return m
@@ -32,12 +33,12 @@ export default function Dialysis() {
   const load = useCallback(async () => {
     if (!hospitalId) return
     const [p, m, ss] = await Promise.all([
-      supabase.from('dialysis_patients').select('*, patients(full_name, patient_number)').eq('hospital_id', hospitalId).order('created_at'),
+      supabase.from('dialysis_patients').select('*').eq('hospital_id', hospitalId).order('created_at'),
       supabase.from('dialysis_machines').select('*').eq('hospital_id', hospitalId).order('name'),
       supabase.from('dialysis_sessions').select('*').eq('hospital_id', hospitalId).eq('session_date', day).order('created_at'),
     ])
     if (p.error || m.error || ss.error) setErr(friendly(p.error || m.error || ss.error)); else setErr('')
-    setPatients(p.data || []); setMachines(m.data || []); setSessions(ss.data || [])
+    setPatients(await attachPatients(p.data)); setMachines(m.data || []); setSessions(ss.data || [])
   }, [hospitalId, day])
   useEffect(() => { void load() }, [load])
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import supabase from '../../supabase'
 import { dialysisWaterGrade, WATER_PARAMETERS } from '../../utils/safetyChecks'
 import { Chip, s } from '../ncd/ui'
+import { isNotInstalled } from '../../utils/attachPatients'
 
 const POINTS = { ro_outlet: 'RO outlet', loop_return: 'Loop return', post_carbon: 'After carbon filter', post_softener: 'After softener', feed: 'Feed water', dialysate: 'Dialysate' }
 const TONE = { pass: 'green', action: 'yellow', fail: 'red' }
@@ -37,7 +38,7 @@ export default function WaterQuality({ hospitalId }) {
       supabase.rpc('dialysis_water_status', { p_hospital: hospitalId }),
       supabase.from('dialysis_water_tests').select('*').eq('hospital_id', hospitalId).order('tested_at', { ascending: false }).limit(60),
     ])
-    if (a.error) setErr(/does not exist|schema cache|Could not find/i.test(a.error.message) ? 'Run docs/sql/38_safety_checks.sql to switch on the water log.' : a.error.message)
+    if (a.error) setErr(isNotInstalled(a.error) ? 'Run docs/sql/38_safety_checks.sql to switch on the water log.' : a.error.message)
     setStatus(Array.isArray(a.data) ? a.data : []); setLog(b.data || [])
   }, [hospitalId])
   useEffect(() => { if (hospitalId) void load() }, [hospitalId, load])

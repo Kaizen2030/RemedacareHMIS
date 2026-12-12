@@ -7,6 +7,8 @@ import PatientSearch from '../../components/PatientSearch'
 import { openPromptDialog } from '../../confirmDialog'
 import { C, Chip, s } from '../ncd/ui'
 import { BLOOD_GROUPS } from '../../utils/bloodBank'
+import PaginationBar from '../../components/PaginationBar'
+import { fetchAll, usePaged } from '../../utils/fetchAll'
 import { COMPONENTS, GROUP_STATUS_LABEL, RED_CELLS, REACTION_TYPES, SEVERITIES, SYMPTOMS, donationProblem, groupStatus, issuableUnits, nextEligible, possibleReaction } from '../../utils/bloodLoop'
 
 export const friendly = (e) => {
@@ -442,7 +444,7 @@ export function Donors({ hospitalId }) {
   const [msg, setMsg] = useState('')
   const load = useCallback(async () => {
     const [d, n] = await Promise.all([
-      supabase.from('blood_donors').select('*').eq('hospital_id', hospitalId).order('full_name').limit(500),
+      fetchAll(() => supabase.from('blood_donors').select('*').eq('hospital_id', hospitalId).order('full_name').order('id')),
       supabase.from('blood_donations').select('*, blood_donors(full_name)').eq('hospital_id', hospitalId).order('donated_at', { ascending: false }).limit(100),
     ])
     if (d.error || n.error) setErr(friendly(d.error || n.error)); else setErr('')
@@ -450,6 +452,7 @@ export function Donors({ hospitalId }) {
   }, [hospitalId])
   useEffect(() => { void load() }, [load])
   const shown = useMemo(() => donors.filter((d) => !q || `${d.full_name} ${d.national_id || ''} ${d.phone || ''} ${d.donor_number || ''}`.toLowerCase().includes(q.toLowerCase())), [donors, q])
+  const page = usePaged(shown, 25, q)
   const donor = donors.find((d) => d.id === sel)
   const pendingTti = donations.filter((d) => d.outcome === 'donated' && ['hiv', 'hbv', 'hcv', 'syphilis'].some((k) => !d.tti?.[k] || d.tti[k] === 'pending'))
   return (
@@ -463,7 +466,7 @@ export function Donors({ hospitalId }) {
             <button type="button" style={{ ...s.btn, ...s.pri, whiteSpace: 'nowrap' }} onClick={() => setAdding((v) => !v)}>{adding ? 'Close' : '+ Donor'}</button>
           </div>
           {adding && <NewDonor hospitalId={hospitalId} onDone={() => { setAdding(false); void load() }} setErr={setErr} />}
-          {shown.map((d) => {
+          {page.items.map((d) => {
             const next = nextEligible(d)
             const status = d.permanently_deferred ? ['Permanently deferred', 'red'] : d.deferred_until && new Date(d.deferred_until) > new Date() ? [`Deferred to ${d.deferred_until}`, 'yellow'] : next && next > new Date() ? [`Next ${next.toLocaleDateString('en-KE')}`, 'gray'] : ['Eligible', 'green']
             return (
@@ -472,6 +475,7 @@ export function Donors({ hospitalId }) {
               </button>
             )
           })}
+          {shown.length > 25 && <PaginationBar {...page.bar} />}
           {!shown.length && <div style={s.sub}>No donors.</div>}
         </div>
         <div>

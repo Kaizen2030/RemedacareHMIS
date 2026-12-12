@@ -9,6 +9,9 @@ import { useHospital } from '../context'
 import usePatientAccessLog from '../hooks/useAccessLog'
 import { C, Chip, s } from './ncd/ui'
 import { IONISING, MODALITIES, PREGNANCY_CHECK, TEMPLATES, buildReport, suggestCritical, suggestTemplate } from '../utils/radiologyTemplates'
+import PaginationBar from '../components/PaginationBar'
+import { usePaged } from '../utils/fetchAll'
+import { attachPatients } from '../utils/attachPatients'
 
 const STAGES = [
   ['to_schedule', 'To schedule', (o) => (o.status || 'Requested') === 'Requested' && !o.scheduled_at],
@@ -48,11 +51,8 @@ export default function Radiology() {
     if (error) { setErr(`Could not load radiology orders: ${friendly(error)}`); return }
     setErr('')
     const rows = data || []
-    const ids = [...new Set(rows.map((r) => r.patient_id).filter(Boolean))]
-    if (ids.length) {
-      const res = await supabase.from('patients').select('id, full_name, patient_number, gender, age, dob').eq('hospital_id', hospitalId).in('id', ids)
-      if (!res.error) setPatients(Object.fromEntries((res.data || []).map((p) => [p.id, p])))
-    }
+    const withP = await attachPatients(rows.filter((r) => r.patient_id), 'id, full_name, patient_number, gender, age, dob')
+    setPatients(Object.fromEntries(withP.filter((r) => r.patients).map((r) => [r.patient_id, r.patients])))
     setOrders(rows)
   }, [hospitalId])
   useEffect(() => { void load() }, [load])
@@ -73,6 +73,7 @@ export default function Radiology() {
       .sort((a, b) => (String(a.priority).match(/stat|urgent|emerg/i) ? -1 : 0) - (String(b.priority).match(/stat|urgent|emerg/i) ? -1 : 0) || new Date(a.scheduled_at || a.created_at) - new Date(b.scheduled_at || b.created_at))
   }, [orders, stage, modality, search, patients])
   const openOrder = orders.find((o) => o.id === open)
+  const page = usePaged(shown, 25, `${stage}|${modality}|${search}`)
 
   return (
     <div style={s.page}>
@@ -104,7 +105,7 @@ export default function Radiology() {
         <div style={{ ...s.card, padding: 0, overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
             <thead><tr>{['Patient', 'Examination', 'Indication', 'Requested by', stage === 'scheduled' ? 'Slot' : 'Ordered', 'Priority', ''].map((h) => <th key={h} style={s.th}>{h}</th>)}</tr></thead>
-            <tbody>{shown.map((o) => (
+            <tbody>{page.items.map((o) => (
               <tr key={o.id}>
                 <td style={s.td}><b>{patients[o.patient_id]?.full_name || o.patient_name || 'Patient'}</b><div style={s.sub}>{patients[o.patient_id]?.patient_number} {o.accession_number ? `· ${o.accession_number}` : ''}</div></td>
                 <td style={s.td}>{o.modality || '—'} · {o.body_region || '—'}{o.critical ? <> <Chip tone="red">critical</Chip></> : null}</td>
@@ -116,6 +117,7 @@ export default function Radiology() {
               </tr>
             ))}</tbody>
           </table>
+          {shown.length > 25 && <PaginationBar {...page.bar} />}
           {!shown.length && <div style={{ ...s.sub, padding: 16 }}>Nothing in this list.</div>}
         </div>
       </>}

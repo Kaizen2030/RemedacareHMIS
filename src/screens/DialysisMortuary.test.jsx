@@ -7,7 +7,7 @@ const { db } = vi.hoisted(() => ({ db: { tables: {}, writes: [], rpc: {} } }))
 vi.mock('./../supabase', () => {
   const from = (t) => {
     const q = {
-      select: () => q, eq: () => q, in: () => q, order: () => q, limit: () => q,
+      select: () => q, eq: () => q, in: () => q, order: () => q, limit: () => q, range: () => q,
       insert: (row) => { db.writes.push([t, 'insert', row]); const r = { error: null, data: { id: 'inv1', invoice_no: 'MRT-1', balance_kes: 4500 } }; const p = Promise.resolve(r); p.select = () => ({ single: () => Promise.resolve(r) }); return p },
       update: (patch) => { db.writes.push([t, 'update', patch]); return { eq: () => Promise.resolve({ error: null }) } },
       then: (res, rej) => Promise.resolve({ data: db.tables[t] || [], error: null }).then(res, rej),
@@ -27,6 +27,7 @@ beforeEach(() => {
       { id: 'dp1', patient_id: 'p1', active: true, modality: 'HD', schedule_days: [wd], hbsag: 'positive', dry_weight_kg: 60, access_type: 'AVF', patients: { full_name: 'Jane Wanjiku' } },
       { id: 'dp2', patient_id: 'p2', active: true, modality: 'HD', schedule_days: [wd], hbsag: 'negative', dry_weight_kg: 70, access_type: 'tunneled_cvc', standing_orders: { duration_min: 240 }, patients: { full_name: 'Bob Otieno' } },
     ],
+    patients: [{ id: 'p1', full_name: 'Jane Wanjiku' }, { id: 'p2', full_name: 'Bob Otieno' }],
     dialysis_machines: [{ id: 'm1', name: 'HD-1', active: true }],
     dialysis_sessions: [{ id: 's1', dialysis_patient_id: 'dp2', status: 'in_progress', pre_weight_kg: 73, machine_id: 'm1', flags: ['Access infection signs: blood cultures and antibiotics per protocol'], session_date: '2026-11-15' }],
     mortuary_bodies: [{ id: 'b1', hospital_id: 'h1', body_number: 'MRT-2026-0001', deceased_name: 'John Kamau', sex: 'male', place_of_death: 'ward', chamber: 'C1', status: 'in_storage', admitted_at: new Date(Date.now() - 2.5 * 86400000).toISOString(), cause_of_death: {}, next_of_kin: {}, identified_by: {}, personal_effects: [], post_mortem: 'not_required' }],
