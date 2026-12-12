@@ -253,4 +253,6 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when to_regclass('public.patient_problems') is not null and to_regclass('public.patient_medications') is not null and to_regclass('public.order_sets') is not null then 'OK' else 'PROBLEM' end as result;

@@ -14,6 +14,9 @@ import useOnlineSync from './hooks/useOnlineSync'
 import SyncIndicator from './components/SyncIndicator'
 import HelpCentre from './components/HelpCentre'
 import NavGroups from './components/NavGroups'
+import PhoneTabBar from './components/PhoneTabBar'
+import PhoneEnhancer from './components/PhoneEnhancer'
+import { useNarrow } from './ui'
 import { canonicalDepartmentName, uniqueDepartmentNames } from './utils/departmentNames'
 import { installErrorCapture } from './utils/problemReport'
 import useSessionTimeout from './hooks/useSessionTimeout'
@@ -86,8 +89,7 @@ const NAV_GROUPS = [
       { id: 'appointments', path: '/appointments', label: 'Appointments', icon: '' },
       { id: 'consultation', path: '/consultation', label: 'Consultation', icon: '' },
       { id: 'referrals', path: '/referrals', label: 'Referrals', icon: '' },
-      { id: 'care-pathways', path: '/care-pathways', label: 'Care Pathways', icon: '' },
-      { id: 'references', path: '/references', label: 'Clinical guides & references', icon: '' },
+      { id: 'references', path: '/references', label: 'Library', icon: '' },
       { id: 'chronic-disease', path: '/chronic-disease', label: 'Chronic Disease', icon: '' },
       { id: 'hivtb', path: '/hivtb', label: 'HIV & TB Care', icon: '' },
       { id: 'maternity', path: '/maternity', label: 'Maternity & Child Health', icon: '' },
@@ -214,6 +216,52 @@ const ACTIVE_BRANCH_STORAGE_PREFIX = 'remedacare:active_branch:'
 const DEFAULT_ZOOM_FACTOR = 1
 const MIN_ZOOM_FACTOR = 0.75
 const MAX_ZOOM_FACTOR = 1.5
+
+// Every screen's name, for the top bar title (screens outside the menu included).
+const ROUTE_LABELS = {
+  '/dashboard': 'Dashboard',
+  '/patients': 'Patients',
+  '/appointments': 'Appointments',
+  '/consultation': 'Consultation',
+  '/care-pathways': 'Care Pathways',
+  '/chronic-disease': 'Chronic Disease',
+  '/referrals': 'Referrals',
+  '/wards': 'Wards',
+  '/blood-bank': 'Blood Bank',
+  '/morgue': 'Mortuary',
+  '/theatre': 'Theatre',
+  '/telemedicine': 'Telemedicine',
+  '/maternity': 'Maternity',
+  '/dialysis': 'Dialysis',
+  '/emergency': 'Emergency department',
+  '/icu': 'ICU / HDU',
+  '/hivtb': 'HIV & TB Care',
+  '/biomedical': 'Biomedical',
+  '/quality-safety': 'Quality & Safety',
+  '/procurement': 'Procurement',
+  '/laboratory': 'Laboratory',
+  '/radiology': 'Radiology',
+  '/antibiogram': 'Antibiogram',
+  '/microbiology': 'Microbiology surveillance',
+  '/critical-results': 'Critical results & TDM',
+  '/references': 'Library',
+  '/prescriptions': 'Prescriptions',
+  '/expiry': 'Expiry',
+  '/pharmacy-controls': 'Controlled drugs & ward stock',
+  '/dashboards': 'Management dashboards',
+  '/pharmacy': 'Pharmacy',
+  '/inventory': 'Inventory',
+  '/billing': 'Billing',
+  '/credit': 'Credit',
+  '/mpesa': 'M-Pesa',
+  '/sha-claims': 'SHA Claims',
+  '/insurance': 'Insurance',
+  '/etims': 'eTIMS',
+  '/hr': 'HR',
+  '/ai': 'AI',
+  '/reports': 'Reports',
+  '/settings': 'Settings',
+}
 
 function buildPath(target, params = null) {
   const request = typeof target === 'string' ? { screen: target, ...(params || {}) } : (target || {})
@@ -366,6 +414,7 @@ function AppShell() {
   const location = useLocation()
   // Phones / tablets: the sidebar is a slide-in drawer, closed whenever the page changes.
   const [navOpen, setNavOpen] = useState(false)
+  const phone = useNarrow(720)
   useEffect(() => { setNavOpen(false) }, [location.pathname])
 
 
@@ -1007,7 +1056,7 @@ function AppShell() {
     const direct = NAV_GROUPS.flatMap((group) => group.items).find((item) => item.path === location.pathname)
     if (direct) return direct.label
     if (location.pathname.startsWith('/departments/')) return selectedDepartment || 'Department'
-    return 'Dashboard'
+    return ROUTE_LABELS[location.pathname] || 'Dashboard'
   }, [location.pathname, selectedDepartment])
   // First sign-in on this computer for this user and role: show the quick-start once.
   useEffect(() => {
@@ -1224,22 +1273,22 @@ function AppShell() {
         </aside>
 
         <main className="rc-main" style={styles.main}>
-          <div style={styles.topbar}>
+          <div className="rc-topbar" style={styles.topbar}>
             <button type="button" className="rc-menu-btn" aria-label={navOpen ? 'Close menu' : 'Open menu'} aria-expanded={navOpen} aria-controls="rc-sidebar"
               onClick={() => setNavOpen((v) => !v)}>☰</button>
-            <div style={{ minWidth: 0 }}>
-              <Breadcrumbs items={breadcrumbItems} onNavigate={(path) => routerNavigate(path)} />
-              <div style={styles.screenTitle}>{currentScreenLabel}</div>
-              <div style={styles.screenSubtitle}>
+            <div className="rc-topbar-titles" style={{ minWidth: 0 }}>
+              {!phone && <Breadcrumbs items={breadcrumbItems} onNavigate={(path) => routerNavigate(path)} />}
+              <div className="rc-topbar-title" style={styles.screenTitle}>{currentScreenLabel}</div>
+              {phone ? <div className="rc-topbar-sub" style={styles.screenSubtitle}>{hospitalProfile.name || effectiveHospitalName || 'Hospital workspace'}</div> : <div style={styles.screenSubtitle}>
                 {hospitalProfile.name || effectiveHospitalName || 'Hospital workspace'}
                 {branchNetwork?.name ? ` • ${branchNetwork.name}` : ''}
                 {activeBranch?.branchCode ? ` • ${activeBranch.branchCode}` : ''}
                 {branchCompatMode ? ' • Branch access running in compatibility mode' : ''}
                 {notificationsCompat ? ' • Notification centre running in compatibility mode' : ''}
-              </div>
+              </div>}
             </div>
-            <div style={styles.topbarActions}>
-              {availableBranches.length > 1 ? (
+            <div className="rc-topbar-actions" style={styles.topbarActions}>
+              {!phone && availableBranches.length > 1 ? (
                 <label style={styles.branchSelectWrap}>
                   <span style={styles.branchSelectLabel}>Branch</span>
                   <select
@@ -1255,11 +1304,11 @@ function AppShell() {
                   </select>
                 </label>
               ) : null}
-              <button type="button" style={styles.searchButton} onClick={openGlobalSearch}>
+              {!phone && <button type="button" style={styles.searchButton} onClick={openGlobalSearch}>
                 Search
                 <span style={styles.searchHint}>Ctrl/Cmd + K</span>
-              </button>
-              {zoomSupported ? (
+              </button>}
+              {!phone && zoomSupported ? (
                 <div style={styles.zoomControl}>
                   <button
                     type="button"
@@ -1289,6 +1338,7 @@ function AppShell() {
                   </button>
                 </div>
               ) : null}
+              {!phone && <>
               <button type="button" style={styles.headerIconBtn} onClick={toggleThemeMode} title="Toggle dark mode">
                 {themeMode === THEME_MODES.dark ? 'Light' : 'Dark'}
               </button>
@@ -1298,20 +1348,24 @@ function AppShell() {
               <button type="button" style={styles.headerIconBtn} onClick={() => setShortcutHelpOpen(true)} title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
                 ?
               </button>
+              </>}
               <button
                 type="button"
+                className="rc-bell"
                 style={styles.notificationBtn}
                 onClick={() => { setAccountMenuOpen(false); setNotificationCenterOpen(true) }}
                 title="Notification centre"
                 aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ''}`}
                 aria-expanded={notificationCenterOpen}
               >
-                <span aria-hidden="true">{String.fromCodePoint(0x1F514)}</span>
+                {phone ? <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0" /></svg> : <span aria-hidden="true">{String.fromCodePoint(0x1F514)}</span>}
                 {unreadNotifications > 0 ? <span style={styles.notificationBadge}>{unreadNotifications}</span> : null}
               </button>
+              {phone && accountMenuOpen && <div className="rc-topbar-overlay" data-testid="topbar-overlay" onClick={() => setAccountMenuOpen(false)} aria-hidden="true" />}
               <div style={styles.accountMenuWrap}>
                 <button
                   type="button"
+                  className="rc-account-btn"
                   style={styles.accountMenuButton}
                   onClick={() => { setNotificationCenterOpen(false); setAccountMenuOpen(open => !open) }}
                   aria-expanded={accountMenuOpen}
@@ -1331,6 +1385,20 @@ function AppShell() {
                     <div style={styles.accountMenuDivider} />
                     <div style={styles.accountMenuHeading}>Active workspace</div>
                     <div style={styles.accountMenuWorkspace}>{effectiveHospitalName || 'Hospital workspace'}</div>
+                    {phone && (
+                      <>
+                        {availableBranches.length > 1 && (
+                          <label style={{ ...styles.branchSelectWrap, display: 'grid', gap: 4, margin: '8px 0' }}>
+                            <span style={styles.branchSelectLabel}>Branch</span>
+                            <select aria-label="Branch" style={{ ...styles.branchSelect, width: '100%' }} value={effectiveHospitalId || ''} onChange={(event) => { setAccountMenuOpen(false); switchBranch(event.target.value) }}>
+                              {availableBranches.map((branch) => <option key={branch.id} value={branch.id} disabled={branch.status === 'Archived'}>{buildBranchOptionLabel(branch)}</option>)}
+                            </select>
+                          </label>
+                        )}
+                        <button type="button" style={styles.accountMenuAction} onClick={() => { setAccountMenuOpen(false); setHelpTab('start') }}>Help and report a problem</button>
+                        <button type="button" style={styles.accountMenuAction} onClick={() => { setAccountMenuOpen(false); toggleThemeMode() }}>{themeMode === THEME_MODES.dark ? 'Light mode' : 'Dark mode'}</button>
+                      </>
+                    )}
                     <button type="button" style={styles.accountMenuAction} onClick={() => { setAccountMenuOpen(false); navigateApp('settings') }}>
                       Profile &amp; settings
                     </button>
@@ -1526,6 +1594,7 @@ function AppShell() {
             </ShellModal>
           )}
 
+          <PhoneEnhancer active={phone} title={currentScreenLabel} rootSelector=".rc-main" />
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             {renderProtectedRoute('/dashboard', 'Dashboard', <Dashboard />)}
@@ -1555,7 +1624,7 @@ function AppShell() {
             {renderProtectedRoute('/antibiogram', 'Antibiogram', <AntibiogramRoute navigateApp={navigateApp} />)}
             {renderProtectedRoute('/microbiology', 'Microbiology surveillance', <Microbiology />)}
             {renderProtectedRoute('/critical-results', 'Critical results & TDM', <CriticalResults />)}
-            {renderProtectedRoute('/references', 'Clinical guides & references', <ClinicalReferences />)}
+            {renderProtectedRoute('/references', 'Library', <ClinicalReferences />)}
             {renderProtectedRoute('/prescriptions', 'Prescriptions', <Prescriptions />)}
             {renderProtectedRoute('/expiry', 'Expiry', <Expiry />)}
             {renderProtectedRoute('/pharmacy-controls', 'Controlled drugs & ward stock', <PharmacyControls />)}
@@ -1578,6 +1647,20 @@ function AppShell() {
           <ToastViewport />
           <ConfirmDialog />
         </main>
+        {phone && (
+          <PhoneTabBar
+            items={[
+              { id: 'dashboard', path: '/dashboard', label: 'Home', icon: 'home' },
+              ...[{ id: 'patients', path: '/patients', label: 'Patients', icon: 'patients' }, { id: 'appointments', path: '/appointments', label: 'Bookings', icon: 'calendar' }]
+                .filter((tab) => visibleNavGroups.some((group) => group.items.some((item) => item.id === tab.id))),
+            ]}
+            activePath={location.pathname}
+            onNavigate={(tab) => navigateApp(tab.id)}
+            onSearch={openGlobalSearch}
+            onMenu={() => setNavOpen((v) => !v)}
+            menuOpen={navOpen}
+          />
+        )}
       </div>
     </HospitalContext.Provider>
   )
@@ -1626,6 +1709,62 @@ const RESPONSIVE_CSS = `
   .rc-main input, .rc-main select, .rc-main textarea { font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .rc-sidebar { transition: none; } }
+
+/* Phone: green top bar (menu, title, bell, avatar), bottom tab bar, tabs as one dropdown, compact grids. */
+.rc-tabbar { display: none; }
+@media (max-width: 720px) {
+  .rc-topbar { background: #075A44 !important; border-bottom: 0 !important; padding: 10px 12px !important; align-items: center !important; flex-wrap: nowrap !important; gap: 10px !important; box-shadow: 0 2px 10px rgba(7,90,68,.25); }
+  .rc-topbar .rc-menu-btn { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.28); color: #fff; }
+  .rc-topbar-titles { flex: 1; min-width: 0; }
+  .rc-topbar-title { color: #fff !important; font-size: 17px !important; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rc-topbar-sub { color: rgba(255,255,255,.82) !important; margin-top: 1px !important; font-size: 11.5px !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rc-topbar-actions { gap: 8px !important; flex-wrap: nowrap !important; flex-shrink: 0; }
+  .rc-bell { width: 40px !important; height: 40px !important; padding: 0 !important; display: inline-flex !important; align-items: center; justify-content: center; background: rgba(255,255,255,.14) !important; border: 1px solid rgba(255,255,255,.28) !important; color: #fff !important; border-radius: 10px !important; }
+  .rc-account-btn { padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important; min-width: 0 !important; }
+  .rc-account-btn > span:not(:first-child) { display: none !important; }
+  .rc-account-btn > span:first-child { background: #fff !important; color: #075A44 !important; width: 38px !important; height: 38px !important; }
+  .rc-topbar-overlay { position: fixed; inset: 0; background: rgba(15,23,42,.38); z-index: 70; animation: rc-fade-in .15s ease; }
+  .rc-main { padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .rc-tabbar { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 1200;
+    background: #075A44; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); box-shadow: 0 -2px 12px rgba(7,90,68,.25); }
+  .rc-tab { background: none; border: 0; color: rgba(255,255,255,.72); display: flex; flex-direction: column; align-items: center; gap: 2px; font: 600 11px/1.2 inherit; padding: 2px 0; cursor: pointer; }
+  .rc-tab-icon { display: inline-flex; padding: 3px 14px; border-radius: 99px; }
+  .rc-tab.active { color: #fff; }
+  .rc-tab.active .rc-tab-icon { background: rgba(255,255,255,.18); }
+
+  .rc-main [data-phone-picked], .rc-main [data-phone-dup] { display: none !important; }
+  .rc-tab-picker { margin: 0 0 12px; max-width: 100%; flex: 1 1 100%; }
+  .rc-main :has(> .rc-tab-picker) > button { white-space: nowrap; }
+  .rc-tab-picker select { width: 100%; box-sizing: border-box; -webkit-appearance: none; appearance: none; padding: 10px 38px 10px 12px; border-radius: 10px;
+    border: 1px solid #A6E3C8; background: #ECFDF3 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23075A44' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 14px center;
+    color: #075A44; font-weight: 600; font-size: 16px; font-family: inherit; }
+
+  .rc-main .rc-phone-hide, .rc-main [data-phone-folded], .rc-main [data-phone-intro], .rc-main [data-phone-filters=""] [data-phone-filter] { display: none !important; }
+  .rc-main [data-phone-actions] { flex-wrap: nowrap !important; justify-content: flex-start !important; gap: 8px !important; }
+  .rc-main [data-phone-actions] > button { flex: 1 1 auto; white-space: nowrap; }
+  .rc-more, .rc-filters-btn { -webkit-appearance: none; appearance: none; box-sizing: border-box; min-height: 38px; padding: 8px 32px 8px 12px; border-radius: 10px;
+    border: 1px solid #CBD5E1; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23334155' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center; color: #334155; font: 600 14px/1.2 inherit; text-align: left; cursor: pointer; }
+  .rc-more { flex: 0 0 auto; width: auto; }
+  .rc-filters-btn { width: 100%; grid-column: 1 / -1; flex: 1 1 100%; }
+  .rc-filters-btn[aria-expanded="true"] { border-color: #A6E3C8; background-color: #ECFDF3; color: #075A44; }
+  .rc-main [data-phone-filters="open"] { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+  .rc-main [data-phone-filters] > * { min-width: 0 !important; max-width: 100% !important; width: 100% !important; margin: 0 !important; }
+  .rc-main [data-phone-filters="open"] > :not([data-phone-filter]) { grid-column: 1 / -1; }
+  .rc-main [data-phone-filters=""] { display: flex !important; flex-direction: column !important; gap: 8px !important; }
+  .rc-main [data-phone-chip] { display: inline-block !important; background: #fff; border: 1px solid #E2E8F0; border-radius: 10px; padding: 6px 10px !important; font-size: 12.5px !important; line-height: 1.4; width: auto !important; max-width: 100%; box-sizing: border-box; }
+  .rc-main [data-phone-wide] { grid-column: 1 / -1; }
+  .rc-main [data-phone-wrap] { flex-wrap: wrap !important; overflow-x: visible !important; }
+  .rc-main [data-phone-wrap] > * { min-width: 0 !important; max-width: 100%; }
+  .rc-main [data-phone-wrap="tiles"] > * { flex: 1 1 calc(50% - 8px) !important; width: auto !important; }
+  .rc-main [data-phone-tiles] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; overflow-x: visible !important; }
+  .rc-main [data-phone-tiles="stack"] { grid-template-columns: minmax(0, 1fr) !important; }
+  .rc-main [data-phone-tiles=""] { gap: 10px !important; }
+  .rc-main [data-phone-tiles=""] > *, .rc-main [data-phone-wrap="tiles"] > * { padding: 12px 13px !important; min-height: 0 !important; }
+  .rc-main [style*="grid-template-columns: repeat(4"], .rc-main [style*="grid-template-columns: repeat(5"], .rc-main [style*="grid-template-columns: repeat(6"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .rc-main [style*="grid-template-columns: 1fr 1fr"]:has(input, select, textarea) { grid-template-columns: minmax(0, 1fr) !important; }
+  .rc-main :is([style*="font-size: 26px"], [style*="font-size: 28px"], [style*="font-size: 30px"], [style*="font-size: 32px"], [style*="font-size: 34px"], [style*="font-size: 36px"]):not(h1, h2) { font-size: 22px !important; }
+}
+@keyframes rc-fade-in { from { opacity: 0; } to { opacity: 1; } }
 `
 
 const styles = {

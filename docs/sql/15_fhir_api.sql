@@ -122,6 +122,8 @@ grant execute on function public.fhir_client_by_key(text) to service_role;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'API keys table' as check_name, case when to_regclass('public.fhir_clients') is not null then 'OK' else 'PROBLEM' end as result
     union all select 'key lookup is server-only', case when has_function_privilege('authenticated', 'public.fhir_client_by_key(text)', 'execute') then 'PROBLEM' else 'OK' end
     union all select 'API call log admin-only', case when exists (select 1 from pg_policies where tablename = 'fhir_audit_log' and policyname = 'fhir_audit_admin_read') then 'OK' else 'PROBLEM' end;

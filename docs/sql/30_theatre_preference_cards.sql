@@ -109,5 +109,7 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'preference cards and stock-linked items' as check_name, case when to_regclass('public.theatre_preference_cards') is not null and exists (select 1 from pg_trigger where tgname = 'trg_theatre_items_before') then 'OK' else 'PROBLEM' end as result
     union all select 'pharmacy controls installed (FEFO issue from stock)', case when to_regprocedure('public.pharmacy_fefo_issue(uuid,numeric,text)') is not null then 'OK' else 'Run 26_pharmacy_controls.sql for batch-level stock issue' end;

@@ -214,5 +214,7 @@ grant execute on function public.lab_tat(uuid, date, date), public.lab_rules(uui
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'rules and quality trigger' as check_name, case when (select count(*) from public.lab_analyte_rules where hospital_id is null) = 13 and exists (select 1 from pg_trigger where tgname = 'trg_lab_tests_quality') then 'OK' else 'PROBLEM' end as result
     union all select 'auto-validation', case when coalesce((select bool_or(autoverify) from public.lab_quality_settings), false) then 'switched on for at least one hospital' else 'off (every result goes to review) — the lab manager can switch it on' end;

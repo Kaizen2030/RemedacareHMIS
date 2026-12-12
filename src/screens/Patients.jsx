@@ -13,6 +13,7 @@ import { openRadiologyReportPrintWindow } from '../utils/radiology'
 import { isSelfPayMethod, notifySentToCashier, unpaidInvoiceFields } from '../utils/payments/invoices'
 import { notifyError, notifySuccess, notifyWarning } from '../notifications'
 import { NetworkPatientImport, PatientNetworkPanel } from './patients/NetworkTools'
+import { useNarrow } from '../ui'
 
 /*
  * PATIENT WORKFLOW - WHO DOES WHAT
@@ -32,10 +33,33 @@ import { NetworkPatientImport, PatientNetworkPanel } from './patients/NetworkToo
 
 import { STEPS, STEP_COLORS, AVATAR_COLORS, BLOOD_GROUP_OPTIONS, REGISTRY_FILTER_DEFAULTS, PATIENT_FOLLOW_UP_STORAGE_KEY, DUPLICATE_SCAN_LIMIT, normalizeText, normalizeDigits, getInitials, hashName, getAvatarStyle, formatCurrency, formatDateTime, formatDate, getAgeBucket, parseAllergyTags, stringifyAllergyTags, buildPatientSearchFields, getPatientPhoneForWhatsApp, getRelativeDaysLabel, getAgeRangeMatch, getRegisteredDateMatch, loadLocalFollowUpFlags, saveLocalFollowUpFlags, samePhoneFamily, detectDuplicatePatientGroups, getDateRange, printReceipt, getPatientCardNumber, printPatientIdCard, printPatientSummary } from './patients/patientHelpers'
 
+function PatientAvatar({ patient, size = 40 }) {
+ const style = { width: size, height: size, borderRadius: '50%', flexShrink: 0, objectFit: 'cover', border: '1px solid #D0D5DD' }
+ return patient?.photo_url
+  ? <img src={patient.photo_url} alt={`${patient.full_name || 'Patient'} profile`} style={style} />
+  : <div aria-label={`${patient?.full_name || 'Patient'} initials`} style={{ ...style, ...getAvatarStyle(patient?.full_name), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.38, fontWeight: 700 }}>{getInitials(patient?.full_name)}</div>
+}
+
+// Small line icons for the phone layout.
+function MIcon({ name, size = 18 }) {
+ const paths = {
+  clip: <><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9zM9 11h6M9 15h4"/></>,
+  people: <><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.2c2.3.1 3.9 1.7 4.5 4.3"/></>,
+  link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></>,
+  plus: <path d="M12 5v14M5 12h14"/>,
+  search: <><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></>,
+ }
+ return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{flexShrink:0}}>{paths[name]}</svg>
+}
+
+const PHONE_STAGES = ['All', 'Registration', 'Vitals', 'Doctor', 'Lab', 'Pharmacy', 'Admission Requested', 'Admitted', 'Completed']
+const RANGE_WORDS = { today: 'today', week: 'this week', '2weeks': 'in 2 weeks', month: 'this month', '2months': 'in 2 months', all: 'yet' }
+
 export default function Patients() {
  const { hospitalId, userRole, departments: configuredDepartments = [], navigate } = useHospital()
  const isAdmin = ['Admin', 'admin'].includes(userRole || '')
  const canRegister = canPerformAction(userRole, 'register_patient')
+ const phone = useNarrow(720)
  const canVitals = canPerformAction(userRole, 'record_vitals')
  const canDoctor = canPerformAction(userRole, 'write_diagnosis')
  const canLab = canPerformAction(userRole, 'order_labs')
@@ -68,6 +92,7 @@ const [recentPatients, setRecentPatients] = useState([])
 const [patientMetaMap, setPatientMetaMap] = useState({})
 const [chronicPatientMap, setChronicPatientMap] = useState({})
 const [selectedPatientIds, setSelectedPatientIds] = useState([])
+const [showDuplicates, setShowDuplicates] = useState(false)
  const [duplicateGroups, setDuplicateGroups] = useState([])
  const [localFollowUpFlags, setLocalFollowUpFlags] = useState(() => loadLocalFollowUpFlags())
  const [registrationComplete, setRegistrationComplete] = useState(null)
@@ -140,6 +165,28 @@ const [selectedPatientIds, setSelectedPatientIds] = useState([])
 
  // view detail modal
 const [showDetail, setShowDetail] = useState(null)
+ // A new workflow event for the open patient appears in their timeline straight away.
+ useEffect(() => {
+  const patientId = showDetail?.patient_id
+  if (!hospitalId || !patientId) return undefined
+  const channel = supabase.channel(`patient-workflow-events-${hospitalId}-${patientId}`)
+   .on('postgres_changes', {
+    event: 'INSERT',
+    schema: 'public',
+    table: 'workflow_events',
+    filter: `hospital_id=eq.${hospitalId}`,
+   }, ({ new: event }) => {
+    if (String(event?.patient_id || '') !== String(patientId)) return
+    setShowDetail(current => {
+     if (!current || String(current.patient_id) !== String(patientId)) return current
+     const events = current.workflowEvents || []
+     if (events.some(item => item.id === event.id)) return current
+     return { ...current, workflowEvents: [event, ...events] }
+    })
+   })
+   .subscribe()
+  return () => { void supabase.removeChannel(channel) }
+ }, [hospitalId, showDetail?.patient_id])
 const [detailTab, setDetailTab] = useState('overview')
 const [radiologyHistory, setRadiologyHistory] = useState([])
  const [radiologyHistoryLoading, setRadiologyHistoryLoading] = useState(false)
@@ -397,7 +444,8 @@ useEffect(() => {
   const insurerName = form.insurer_name || form.insurance || ''
   const insuranceMemberNumber = form.insurance_member_number || form.insurance_number || ''
   return {
-   ...omitKeys(form, ['id', 'hospital_id', 'created_at', 'updated_at', 'allergy_tags']),
+   // Registry rows attach display-only _meta data. It is not a patients table column.
+   ...omitKeys(form, ['id', 'hospital_id', 'created_at', 'updated_at', 'allergy_tags', '_meta', 'photo_url']),
    full_name: form.full_name?.trim(),
    patient_number: form.patient_number || '',
    blood_group: form.blood_group || 'Unknown',
@@ -427,6 +475,18 @@ useEffect(() => {
  setLoading(false)
  }
 
+ async function addPatientPhotoUrls(rows = []) {
+  return Promise.all((rows || []).map(async patient => {
+   if (!patient?.photo_path) return patient
+   try {
+    const { data, error } = await supabase.storage.from('portal-photos').createSignedUrl(patient.photo_path, 3600)
+    return { ...patient, photo_url: error ? '' : data?.signedUrl || '' }
+   } catch {
+    return { ...patient, photo_url: '' }
+   }
+  }))
+ }
+
  async function fetchPatientPage(page = 1) {
  setPatientLoading(true)
  const from = (page - 1) * PAGE_SIZE
@@ -442,9 +502,10 @@ useEffect(() => {
  setAllPatients([])
  setPatientTotal(0)
  } else {
- setAllPatients(data || [])
+  const patientsWithPhotos = await addPatientPhotoUrls(data || [])
+  setAllPatients(patientsWithPhotos)
  setPatientTotal(count || 0)
- await fetchPatientRegistryMeta(data || [])
+  await fetchPatientRegistryMeta(patientsWithPhotos)
  }
  setPatientLoading(false)
  }
@@ -489,7 +550,7 @@ async function handleSearch(explicitQuery = searchQuery) {
   console.error('handleSearch error:', error)
   setSearchResults([])
  } else {
-  setSearchResults(data || [])
+  setSearchResults(await addPatientPhotoUrls(data || []))
  }
  setSearchDone(true); setSearching(false)
  }
@@ -559,7 +620,7 @@ async function handleSavePatientProfile() {
    .eq('hospital_id', hospitalId),
   async () => supabase
    .from('patients')
-   .update(omitKeys(payload, ['huduma_number', 'insurance_member_number', 'insurer_name', 'sha_member_no']))
+   .update(omitKeys(payload, ['huduma_number', 'insurance_member_number', 'insurer_name', 'sha_member_no', '_meta']))
    .eq('id', editingPatient.id)
    .eq('hospital_id', hospitalId),
  )
@@ -773,9 +834,10 @@ async function openPatientTimeline(record, highlightedVisitId = null) {
    invoice: invoicesByVisit[visit.id] || null,
   }))
 
- setShowDetail({
+  const patientWithPhoto = patientRow ? (await addPatientPhotoUrls([patientRow]))[0] : basePatient
+  setShowDetail({
    patient_id: patientId,
-   patients: patientRow || basePatient,
+   patients: patientWithPhoto,
    loading: false,
    highlightedVisitId,
    timeline,
@@ -1142,6 +1204,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  STEPS.forEach(st => { statusCounts[st] = visits.filter(v => v.status === st).length })
  statusCounts['Admitted'] = visits.filter(v => v.status === 'Admitted').length
  statusCounts['All'] = visits.length
+ const openRegister = () => { setShowSearchModal(true); setSearchQuery(''); setSearchResults([]); setSearchDone(false) }
 
  const filteredVisits = visits.filter(v => {
  const haystack = `${buildPatientSearchFields(v.patients || {})} ${String(v.visit_number || '').toLowerCase()} ${String(v.chief_complaint || '').toLowerCase()}`
@@ -1204,7 +1267,33 @@ const referWard = wards.find(w => w.id === refer_ward)
  `}</style>
 
  {/* ── HEADER ─────────────────────────────────────────────────────────── */}
- <div style={s.header}>
+ {phone && (
+ <div data-phone-keep="" style={s.mWrap}>
+  <div style={s.mSeg}>
+   {[['queue','Queue',visits.length,'clip'],['registry','Registry',patientTotal,'people']].map(([id,label,count,icon])=>(
+    <button key={id} type="button" aria-pressed={view===id} style={{...s.mSegBtn,...(view===id?s.mSegOn:{})}} onClick={()=>setView(id)}>
+     <MIcon name={icon}/>{label}<span style={{...s.mSegCount,...(view===id?s.mSegCountOn:{})}}>{count}</span>
+    </button>
+   ))}
+  </div>
+  <div style={s.mRow}>
+   <select style={s.mRange} aria-label="Date range" value={dateRange} onChange={e=>setDateRange(e.target.value)}>
+    <option value="today">Today</option>
+    <option value="week">This Week</option>
+    <option value="2weeks">2 Weeks</option>
+    <option value="month">1 Month</option>
+    <option value="2months">2 Months</option>
+    <option value="all">All Time</option>
+   </select>
+   <span style={s.mCount}>{visits.length} visit{visits.length!==1?'s':''} · {patientTotal} registered</span>
+  </div>
+  <div style={s.mBtns}>
+   <button type="button" style={{...s.mPrimary,...(canRegister?{}:s.btnDisabled)}} disabled={!canRegister} onClick={openRegister}><MIcon name="plus"/>Register Patient</button>
+   <button type="button" style={{...s.mGhost,...(canRegister?{}:s.btnDisabled)}} disabled={!canRegister} onClick={()=>setShowNetworkImport(true)}><MIcon name="link"/>From facility</button>
+  </div>
+ </div>
+ )}
+ <div style={phone ? {display:'none'} : s.header}>
  <div>
  <h1 style={s.title}>Patients</h1>
  <p style={s.subtitle}>
@@ -1225,7 +1314,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  <button style={{...s.tabToggle,...(view==='registry'?s.tabActive:{})}} onClick={()=>setView('registry')}>👥 Registry</button>
  <button
  style={{...s.primaryBtn, ...(canRegister ? {} : s.btnDisabled)}}
- onClick={()=>{setShowSearchModal(true);setSearchQuery('');setSearchResults([]);setSearchDone(false)}}
+ onClick={openRegister}
  disabled={!canRegister}
  title="Only receptionists, nurses and admins can register patients">
  + Register Patient
@@ -1246,7 +1335,27 @@ const referWard = wards.find(w => w.id === refer_ward)
  )}
 
  {/* ── PIPELINE ───────────────────────────────────────────────────────── */}
- {view==='queue' && (
+ {view==='queue' && phone && (
+ <div data-phone-keep="" style={s.mStages}>
+  <div style={s.mStagesTitle}>Patient Stages</div>
+  <div style={s.mStageGrid}>
+   {PHONE_STAGES.map(st=>{
+    const cnt = st==='All' ? visits.length : (statusCounts[st]||0)
+    const sc = STEP_COLORS[st] || {bg:'#f0f0f0',color:'#333'}
+    const active = filterStatus===st
+    return (
+     <button key={st} type="button" aria-pressed={active} style={{...s.mStage,...(active?s.mStageOn:{})}} onClick={()=>setFilterStatus(active?'All':st)}>
+      {st==='All'
+       ? <span style={s.mAllCount}><span style={s.mDot}/>{cnt}</span>
+       : <span style={{...s.mStageCount,background:sc.bg,color:sc.color}}>{cnt}</span>}
+      <span style={s.mStageLabel}>{st==='Admission Requested' ? 'Admission' : st}</span>
+     </button>
+    )
+   })}
+  </div>
+ </div>
+ )}
+ {view==='queue' && !phone && (
  <div style={s.pipeline}>
  {[...STEPS,'Admitted','All'].map(st=>{
  const cnt = st==='All' ? visits.length : (statusCounts[st]||0)
@@ -1264,9 +1373,10 @@ const referWard = wards.find(w => w.id === refer_ward)
 
  {/* ── SEARCH BAR ─────────────────────────────────────────────────────── */}
  <div style={s.searchWrap}>
- <span style={s.searchIcon}></span>
- <input style={s.searchInput}
- placeholder={view==='queue'?'Search name, phone, visit number, patient number...':'Search name, phone, national ID, patient number...'}
+ <span style={s.searchIcon}><MIcon name="search" size={16}/></span>
+ <input style={phone ? {...s.searchInput, padding:'12px 12px 12px 38px', borderRadius:12, fontSize:15} : s.searchInput}
+ aria-label="Search patients"
+ placeholder={phone ? (view==='queue' ? 'Search name, phone, or visit ID…' : 'Search name, phone, or ID…') : (view==='queue'?'Search name, phone, visit number, patient number...':'Search name, phone, national ID, patient number...')}
  value={searchDraft} onChange={e=>setSearchDraft(e.target.value)}/>
  {searchDraft && <span style={s.clearBtn} onClick={()=>setSearchDraft('')}></span>}
  </div>
@@ -1274,14 +1384,26 @@ const referWard = wards.find(w => w.id === refer_ward)
  {/* ══ QUEUE VIEW ════════════════════════════════════════════════════════ */}
  {view==='queue' && (
  filteredVisits.length===0
- ? <div style={s.empty}><div style={{fontSize:48}}>📋</div><div style={{fontSize:16,fontWeight:600,color:'#555',marginTop:12}}>No visits for this period</div></div>
+ ? <div style={phone ? s.mEmpty : s.empty}>
+ <svg width="96" height="84" viewBox="0 0 96 84" fill="none" aria-hidden="true">
+  <circle cx="60" cy="40" r="32" fill="#E6F4EE"/>
+  <rect x="18" y="12" width="40" height="52" rx="5" fill="#fff" stroke="#7FA79A" strokeWidth="2.5"/>
+  <rect x="30" y="7" width="16" height="9" rx="3" fill="#fff" stroke="#7FA79A" strokeWidth="2.5"/>
+  <circle cx="30" cy="32" r="5" stroke="#7FA79A" strokeWidth="2.5"/><path d="M38 30h12M38 36h9M25 46h26M25 53h18" stroke="#B6CEC6" strokeWidth="2.5" strokeLinecap="round"/>
+  <rect x="50" y="44" width="30" height="28" rx="4" fill="#fff" stroke="#7FA79A" strokeWidth="2.5"/><path d="M50 52h30" stroke="#7FA79A" strokeWidth="2.5"/>
+  <path d="M57 58h3M64 58h3M71 58h3M57 64h3M64 64h3" stroke="#7FA79A" strokeWidth="2.5" strokeLinecap="round"/>
+ </svg>
+ <div style={{fontSize:18,fontWeight:700,color:'#111',marginTop:14}}>{filterStatus!=='All' ? `No patients at ${filterStatus === 'Admission Requested' ? 'Admission' : filterStatus}` : `No patient visits ${RANGE_WORDS[dateRange] || 'in this period'}`}</div>
+ <div style={{fontSize:14,color:'#667085',marginTop:6,lineHeight:1.5,maxWidth:320,marginLeft:'auto',marginRight:'auto'}}>There are no patients checked into the queue. Register a new patient to start.</div>
+ {canRegister && <button type="button" style={s.mCheckIn} onClick={openRegister}><MIcon name="plus" size={16}/>Check in patient</button>}
+ </div>
  : <div style={s.queueList}>
  {filteredVisits.map((visit,i)=>{
  const p = visit.patients || {}
  const sc = STEP_COLORS[visit.status] || STEP_COLORS.Completed
  const stepIdx = STEPS.indexOf(visit.status)
  return (
- <div key={visit.id} className="hov-card" style={s.queueCard}>
+ <div key={visit.id} className="hov-card" style={phone ? {...s.queueCard, flexDirection:'column', alignItems:'stretch', gap:10} : s.queueCard}>
  {/* LEFT: avatar + info */}
  <div style={{display:'flex',alignItems:'center',gap:14,flex:1,minWidth:0}}>
  <div style={{...s.avatar,background:AVATAR_COLORS[i%AVATAR_COLORS.length]}}>
@@ -1322,7 +1444,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  </div>
 
  {/* CENTRE: journey dots */}
- <div style={s.journeyDots}>
+ <div style={phone ? {display:'none'} : s.journeyDots}>
  {STEPS.map((st,j)=>{
  const done = j < stepIdx
  const active = j === stepIdx
@@ -1463,24 +1585,89 @@ const referWard = wards.find(w => w.id === refer_ward)
  )}
  {isAdmin && duplicateGroups.length > 0 && (
   <div style={s.duplicatePanel}>
-   <div style={{fontSize:13,fontWeight:800,color:'#A32D2D'}}>Duplicate patient candidates detected</div>
-   <div style={{fontSize:12,color:'#555',marginTop:4}}>Same name plus similar phone. Review carefully before merging.</div>
-   <div style={{display:'flex',flexDirection:'column',gap:8,marginTop:12}}>
-    {duplicateGroups.slice(0, 5).map((group, index) => (
-     <div key={index} style={s.duplicateRow}>
-      <div style={{fontSize:12,color:'#333',flex:1}}>
-       {group.map(item => `${item.full_name} (${item.phone || 'No phone'})`).join(' | ')}
-      </div>
-      {group[1] && <button style={{...s.actionBtn,...s.btnRed}} onClick={() => handleMergePatients(group[0], group[1])}>Merge Duplicate</button>}
-     </div>
-    ))}
+   <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+    <span style={{width:8,height:8,borderRadius:'50%',background:'#D92D20',flexShrink:0}} aria-hidden="true"/>
+    <div style={{flex:1,minWidth:0}}>
+     <span style={{fontSize:13,fontWeight:700,color:'#912018'}}>{duplicateGroups.length} possible duplicate{duplicateGroups.length!==1?'s':''}</span>
+     {!phone && <span style={{fontSize:12,color:'#667085',marginLeft:8}}>Same name and similar phone</span>}
+    </div>
+    <button type="button" aria-expanded={showDuplicates} style={{...s.actionBtn,padding:'5px 12px'}} onClick={()=>setShowDuplicates(open=>!open)}>{showDuplicates ? 'Hide' : 'Review'}</button>
    </div>
+   {showDuplicates && (
+    <div style={{display:'flex',flexDirection:'column',gap:8,marginTop:10}}>
+     {duplicateGroups.slice(0, 10).map(group => (
+      <div key={group.map(item => item.id).join('-')} style={s.duplicateRow}>
+       <div style={{fontSize:12,color:'#333',flex:1,minWidth:0,lineHeight:1.6}}>
+        {group.map(item => <div key={item.id}><b>{item.full_name}</b> · {item.phone || 'No phone'}{item.patient_number ? ` · ${item.patient_number}` : ''}</div>)}
+       </div>
+       {group[1] && <button style={{...s.actionBtn,...s.btnRed}} onClick={() => handleMergePatients(group[0], group[1])}>Merge</button>}
+      </div>
+     ))}
+    </div>
+   )}
   </div>
  )}
  {filteredPatients.length===0
  ? <div style={s.empty}><div style={{fontSize:48}}>👥</div><div style={{fontSize:16,fontWeight:600,color:'#555',marginTop:12}}>No patients registered</div></div>
  : (
   <>
+   {phone ? (
+   <div style={s.queueList} aria-label="Patient registry">
+    {filteredPatients.map((p) => {
+     const meta = p._meta || {}
+     const workflowStatus = meta.latestVisit?.status || 'Completed'
+     const workflowColors = STEP_COLORS[workflowStatus] || STEP_COLORS.Completed
+     const duplicateGroup = duplicateGroups.find(group => group.some(item => item.id === p.id))
+     const canMerge = isAdmin && duplicateGroup?.length > 1 && duplicateGroup[0].id !== p.id
+     const more = [
+      canViewChronicDisease && ['chronic', 'Chronic disease'],
+      canRegister && ['edit', 'Edit details'],
+      canPrint && ['print', 'Print ID card'],
+      canMerge && ['merge', 'Merge duplicate'],
+     ].filter(Boolean)
+     const runMore = (value) => {
+      if (value === 'chronic') openChronicDiseaseWorkspace(p)
+      else if (value === 'edit') openEditPatient(p)
+      else if (value === 'print') printPatientIdCard(hospitalName, p)
+      else if (value === 'merge') handleMergePatients(duplicateGroup[0], p)
+     }
+     return (
+      <div key={p.id} style={{...s.mCard,...(selectedPatientIds.includes(p.id)?{borderColor:'#7FB8A4',background:'#F8FBF9'}:{})}}>
+       <div style={{display:'flex',gap:12,alignItems:'flex-start'}}>
+        <PatientAvatar patient={p} size={42} />
+        <div style={{flex:1,minWidth:0}}>
+         <div style={{display:'flex',justifyContent:'space-between',gap:8,alignItems:'flex-start'}}>
+          <button type="button" style={{...s.linkButton,fontSize:15,textAlign:'left',overflowWrap:'anywhere'}} onClick={() => openPatientTimeline(p)}>{p.full_name}</button>
+          <span style={{...s.pill,background:workflowColors.bg,color:workflowColors.color,flexShrink:0}}>{workflowStatus}</span>
+         </div>
+         <div style={s.mMeta}>{[p.patient_number || getPatientCardNumber(p), p.age ? `${p.age} yrs` : null, p.gender].filter(Boolean).join(' · ')}</div>
+         <div style={s.mMeta}>{[p.phone, p.insurer_name || p.insurer || p.insurance || (p.sha_member_no ? 'SHA' : null), p.blood_group].filter(Boolean).join(' · ') || 'No phone'}</div>
+         <div style={{display:'flex',gap:6,flexWrap:'wrap',marginTop:6}}>
+          {p.is_minor && <span style={{...s.pill,background:'#E3F0FB',color:'#1a6fb5'}}>Minor</span>}
+          {parseAllergyTags(p.allergies).length > 0 && <span style={{...s.pill,background:'#FCEBEB',color:'#A32D2D'}}>Allergy</span>}
+          {chronicPatientMap[p.id]?.conditions?.length > 0 && <span style={{...s.pill,background:'#EFF8FF',color:'#175CD3'}}>Chronic</span>}
+          {meta.followUpNeeded && <span style={{...s.pill,background:'#FFF3DC',color:'#C07000'}}>Follow-up</span>}
+          {meta.hasOutstandingBalance && <span style={{...s.pill,background:'#FEF3F2',color:'#B42318'}}>{formatCurrency(meta.outstandingBalance || 0)} due</span>}
+          {duplicateGroup?.length > 1 && isAdmin && <span style={{...s.pill,background:'#FDECEC',color:'#B42318'}}>Duplicate?</span>}
+         </div>
+        </div>
+        <input type="checkbox" aria-label={`Select ${p.full_name}`} checked={selectedPatientIds.includes(p.id)} onChange={() => togglePatientSelection(p.id)} style={{marginTop:4}} />
+       </div>
+       <div style={{display:'grid',gridTemplateColumns: more.length ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))',gap:8,marginTop:12}}>
+        <button type="button" style={{...s.mAction,...s.btnPri,...(canRegister?{}:s.btnDisabled)}} disabled={!canRegister} onClick={()=>selectReturningPatient(p)}>New Visit</button>
+        <button type="button" style={s.mAction} onClick={()=>openPatientTimeline(p)}>Timeline</button>
+        {more.length > 0 && (
+         <select aria-label={`More for ${p.full_name}`} value="" onChange={e => runMore(e.target.value)} style={{...s.mAction,...s.mMore}}>
+          <option value="">More</option>
+          {more.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+         </select>
+        )}
+       </div>
+      </div>
+     )
+    })}
+   </div>
+   ) : (
    <div style={s.tableWrap}>
     <table style={s.table}>
      <thead>
@@ -1504,7 +1691,7 @@ const referWard = wards.find(w => w.id === refer_ward)
          <td style={s.td}><input type="checkbox" checked={selectedPatientIds.includes(p.id)} onChange={() => togglePatientSelection(p.id)} /></td>
          <td style={s.td}>
           <div style={{display:'flex',alignItems:'center',gap:12}}>
-           <div style={{...s.avatar,...avatarStyle}}>{getInitials(p.full_name)}</div>
+           <PatientAvatar patient={p} size={38} />
            <div>
             <button type="button" style={s.linkButton} onClick={() => openPatientTimeline(p)}>
              {p.full_name}
@@ -1598,6 +1785,7 @@ const referWard = wards.find(w => w.id === refer_ward)
      </tbody>
     </table>
    </div>
+   )}
    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginTop: '14px', flexWrap: 'wrap' }}>
     <div style={{ fontSize: 12, color: '#555' }}>
      {patientLoading ? 'Loading patient registry...' : `Showing ${filteredPatients.length} of ${patientTotal || 0} registered patients`}
@@ -1658,7 +1846,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  className="hov-card"
  onClick={()=>{ if (canRegister) selectReturningPatient(p) }}>
  <div style={{display:'flex',alignItems:'center',gap:12,flex:1}}>
- <div style={{...s.avatar,...getAvatarStyle(p.full_name),width:44,height:44,fontSize:16}}>{getInitials(p.full_name)}</div>
+ <PatientAvatar patient={p} size={44} />
  <div>
  <div style={{fontWeight:700,fontSize:15,color:'#111'}}>{p.full_name}</div>
  <div style={{fontSize:12,color:'#666',marginTop:3,display:'flex',gap:12,flexWrap:'wrap'}}>
@@ -1702,7 +1890,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  onClick={()=>{ if (canRegister) selectReturningPatient(p) }}
  title="Only receptionists, nurses and admins can register patients">
  <div style={{display:'flex',alignItems:'center',gap:12,flex:1}}>
- <div style={{...s.avatar,...getAvatarStyle(p.full_name),width:44,height:44,fontSize:16}}>{getInitials(p.full_name)}</div>
+ <PatientAvatar patient={p} size={44} />
  <div>
  <div style={{fontWeight:700,fontSize:15,color:'#111'}}>{p.full_name}</div>
  <div style={{fontSize:12,color:'#666',marginTop:3,display:'flex',gap:12,flexWrap:'wrap'}}>
@@ -1764,6 +1952,12 @@ const referWard = wards.find(w => w.id === refer_ward)
  </div>
 
  <div style={s.modalBody}>
+ {editingPatient && regStep===1 && (
+  <div style={{display:'flex',alignItems:'center',gap:12,padding:12,marginBottom:14,border:'1px solid #E4E7EC',borderRadius:10,background:'#F8FAFC'}}>
+   <PatientAvatar patient={editingPatient} size={56} />
+   <div><div style={{fontWeight:700,fontSize:13}}>Patient profile photo</div><div style={{fontSize:12,color:'#667085',marginTop:3}}>{editingPatient.photo_url ? 'Approved photo from the patient portal.' : 'No approved photo yet. The patient can upload one from My profile; reception approves it in Settings → Patient portal → Requests.'}</div></div>
+  </div>
+ )}
  {/* ─ STEP 1: Demographics ─ */}
  {regStep===1 && !isReturning && (
   <>
@@ -1888,9 +2082,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  {/* Patient summary */}
  <div style={{...s.summaryCard,background:isReturning?'#E1F5EE':'#f9fafb',border:isReturning?'1px solid #B4E5D0':'1px solid #eee',marginBottom:16}}>
  <div style={{display:'flex',alignItems:'center',gap:12}}>
- <div style={{...s.avatar,...getAvatarStyle(selectedPatient?.full_name||regForm.full_name),width:44,height:44,fontSize:18}}>
- {(selectedPatient?.full_name||regForm.full_name)?.split(' ').map(part => part[0]).join('').slice(0,2).toUpperCase()}
- </div>
+ <PatientAvatar patient={selectedPatient || { full_name: regForm.full_name }} size={44} />
  <div>
  <div style={{fontWeight:700,fontSize:15}}>{selectedPatient?.full_name||regForm.full_name}</div>
  <div style={{fontSize:13,color:'#666',marginTop:3}}>
@@ -2481,9 +2673,7 @@ const referWard = wards.find(w => w.id === refer_ward)
   <>
    <div style={s.timelineHero}>
     <div style={{display:'flex',alignItems:'center',gap:14}}>
-     <div style={{...s.avatar,...getAvatarStyle(detailPatient?.full_name),width:56,height:56,fontSize:20}}>
-      {getInitials(detailPatient?.full_name)}
-     </div>
+     <PatientAvatar patient={detailPatient} size={56} />
      <div>
       <div style={{fontSize:20,fontWeight:800,color:'#111'}}>{detailPatient?.full_name}</div>
       <div style={{fontSize:13,color:'#667085',marginTop:4}}>
@@ -2836,7 +3026,7 @@ const s = {
  rangeSelect:{ padding:'9px 12px', border:'1px solid #ddd', borderRadius:8, fontSize:13, cursor:'pointer', background:'#fff', color:'#333' },
  registryToolbar: { display:'flex', gap:10, flexWrap:'wrap', marginBottom:14, background:'#fff', padding:'14px 16px', border:'1px solid #eee', borderRadius:12 },
  bulkBar: { display:'flex', justifyContent:'space-between', alignItems:'center', gap:12, flexWrap:'wrap', marginBottom:14, background:'#FFF8E8', border:'1px solid #F6D58C', borderRadius:12, padding:'12px 16px' },
- duplicatePanel: { marginBottom:14, background:'#FFF4F4', border:'1px solid #F5C2C7', borderRadius:12, padding:'14px 16px' },
+ duplicatePanel: { marginBottom:12, background:'#FFF8F7', border:'1px solid #F7D4D0', borderRadius:10, padding:'8px 12px' },
  duplicateRow: { display:'flex', justifyContent:'space-between', alignItems:'center', gap:10, flexWrap:'wrap', background:'#fff', border:'1px solid #F8D7DA', borderRadius:10, padding:'10px 12px' },
  pipeline: { display:'flex', gap:8, marginBottom:16, flexWrap:'wrap', background:'#fff', padding:'14px 16px', borderRadius:12, border:'1px solid #eee' },
  pipeStep: { display:'flex', flexDirection:'column', alignItems:'center', gap:4, cursor:'pointer', padding:'6px 10px', borderRadius:8, minWidth:70 },
@@ -2866,7 +3056,35 @@ const s = {
  btnPurple: { background:'#EAF5EF', color:'#7B5EA7', border:'1px solid #D4B8F4' },
  btnRed: { background:'#FCEBEB', color:'#A32D2D', border:'1px solid #f5c6cb' },
  btnGreen: { background:'#E1F5EE', color:'#0F6E56', border:'1px solid #B4E5D0' },
- empty: { textAlign:'center', padding:'80px 20px', color:'#999' },
+ empty: { textAlign:'center', padding:'60px 20px', color:'#999' },
+ mWrap: { display:'flex', flexDirection:'column', gap:12, marginBottom:12 },
+ mSeg: { display:'grid', gridTemplateColumns:'1fr 1fr', gap:4, padding:4, background:'#EEF2F1', border:'1px solid #E2E8E6', borderRadius:12 },
+ mSegBtn: { display:'flex', alignItems:'center', justifyContent:'center', gap:8, padding:'10px 8px', border:0, borderRadius:9, background:'transparent', color:'#344054', fontSize:15, fontWeight:600, cursor:'pointer', fontFamily:'inherit' },
+ mSegOn: { background:'#075A44', color:'#fff', boxShadow:'0 1px 3px rgba(7,90,68,.3)' },
+ mSegCount: { fontSize:12, fontWeight:700, padding:'1px 8px', borderRadius:6, background:'#E2E8E6', color:'#475467' },
+ mSegCountOn: { background:'rgba(255,255,255,.2)', color:'#fff' },
+ mRow: { display:'flex', alignItems:'center', justifyContent:'space-between', gap:10 },
+ mRange: { border:0, background:'transparent', fontSize:17, fontWeight:700, color:'#111', padding:'4px 22px 4px 0', fontFamily:'inherit', cursor:'pointer', WebkitAppearance:'none', appearance:'none',
+  backgroundImage:"url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23667085' stroke-width='1.8'/%3E%3C/svg%3E\")", backgroundRepeat:'no-repeat', backgroundPosition:'right 4px center' },
+ mCount: { fontSize:14, color:'#667085', whiteSpace:'nowrap' },
+ mBtns: { display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 },
+ mPrimary: { display:'flex', alignItems:'center', justifyContent:'center', gap:8, padding:'12px 8px', border:'1px solid #075A44', borderRadius:10, background:'#075A44', color:'#fff', fontSize:15, fontWeight:600, cursor:'pointer', fontFamily:'inherit', whiteSpace:'nowrap' },
+ mGhost: { display:'flex', alignItems:'center', justifyContent:'center', gap:8, padding:'12px 8px', border:'1px solid #D0D5DD', borderRadius:10, background:'#fff', color:'#111', fontSize:15, fontWeight:600, cursor:'pointer', fontFamily:'inherit', whiteSpace:'nowrap' },
+ mStages: { background:'#fff', border:'1px solid #E4E7EC', borderRadius:14, padding:'12px 12px 14px', marginBottom:12, boxShadow:'0 1px 2px rgba(16,24,40,.04)' },
+ mStagesTitle: { fontSize:13, fontWeight:600, color:'#344054', marginBottom:10 },
+ mStageGrid: { display:'grid', gridTemplateColumns:'repeat(3, minmax(0, 1fr))', gap:8 },
+ mStage: { display:'flex', flexDirection:'column', alignItems:'center', gap:6, padding:'10px 4px', border:'1px solid #E4E7EC', borderRadius:12, background:'#fff', cursor:'pointer', fontFamily:'inherit', minWidth:0 },
+ mStageOn: { background:'#F2F4F7', borderColor:'#98A2B3' },
+ mStageCount: { minWidth:30, padding:'3px 9px', borderRadius:99, fontSize:14, fontWeight:700, textAlign:'center' },
+ mAllCount: { display:'flex', alignItems:'center', gap:6, fontSize:18, fontWeight:800, color:'#111', lineHeight:'24px' },
+ mDot: { width:8, height:8, borderRadius:'50%', background:'#12B76A' },
+ mStageLabel: { fontSize:13, color:'#475467', whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis', maxWidth:'100%' },
+ mCard: { background:'#fff', border:'1px solid #E4E7EC', borderRadius:14, padding:'12px 12px 12px 14px', boxShadow:'0 1px 2px rgba(16,24,40,.04)' },
+ mMeta: { fontSize:12.5, color:'#667085', marginTop:3, overflowWrap:'anywhere' },
+ mAction: { minHeight:38, padding:'8px 6px', border:'1px solid #D0D5DD', borderRadius:10, background:'#fff', color:'#111', fontSize:14, fontWeight:600, cursor:'pointer', fontFamily:'inherit', textAlign:'center', width:'100%', boxSizing:'border-box' },
+ mMore: { WebkitAppearance:'none', appearance:'none', textAlignLast:'center', backgroundImage:"url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='7'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.6'/%3E%3C/svg%3E\")", backgroundRepeat:'no-repeat', backgroundPosition:'right 10px center' },
+ mEmpty: { textAlign:'center', padding:'28px 16px 36px' },
+ mCheckIn: { display:'inline-flex', alignItems:'center', gap:8, marginTop:16, padding:'10px 18px', border:'1px solid #D0D5DD', borderRadius:10, background:'#fff', color:'#111', fontSize:15, fontWeight:600, cursor:'pointer', fontFamily:'inherit' },
  overlay: { position:'fixed', inset:0, background:'rgba(0,0,0,.45)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:1000, padding:20 },
  modal: { background:'#fff', borderRadius:16, width:'100%', maxWidth:700, maxHeight:'90vh', display:'flex', flexDirection:'column', boxShadow:'0 20px 60px rgba(0,0,0,.2)', animation:'fadeIn .2s ease' },
  modalHeader:{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', padding:'20px 24px', borderBottom:'1px solid #f0f0f0' },

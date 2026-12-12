@@ -488,5 +488,7 @@ grant execute on function public.critical_notify(uuid, text, text, boolean), pub
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'alerts, rules and TDM targets' as check_name, case when to_regclass('public.lab_critical_alerts') is not null and exists (select 1 from pg_trigger where tgname = 'trg_lab_tests_critical') and (select count(*) from public.lab_drug_rules where hospital_id is null) >= 25 and (select count(*) from public.tdm_targets where hospital_id is null) = 15 then 'OK' else 'PROBLEM' end as result
     union all select 'renal function and TDM rules', case when public.egfr_ckd_epi_2021(80, 50, false) = 103 and public.tdm_classify(2, null, 2, true, 2) = 'toxic' then 'OK' else 'PROBLEM' end;

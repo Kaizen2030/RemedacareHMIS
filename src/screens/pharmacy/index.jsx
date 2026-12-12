@@ -21,8 +21,8 @@ import PharmacyPOS from './PharmacyPOS'
 import PharmacyStockPanel from './PharmacyStockPanel'
 import { notifySentToCashier, unpaidInvoiceFields } from '../../utils/payments/invoices'
 import { buildQuoteMap, checkPaidQuoteMatches, findQuoteFor, QUOTE_NOTE_PATTERN, QUOTE_PREFIX, quoteState } from '../../utils/pharmacyQuotes'
-import { loadHospitalInteractions, pharmacyCdsAlerts } from '../../utils/cds'
-import { notifyError, notifyFromLegacyAlert, notifyInfo, notifyWarning } from '../../notifications'
+import { loadHospitalInteractions, pharmacyCdsAlerts, runCds } from '../../utils/cds'
+import { notifyError, notifyFromLegacyAlert, notifyInfo, notifySuccess, notifyWarning } from '../../notifications'
 import { controlledShortfalls, fefoIssue, recordControlledIssues } from '../../utils/pharmacyDispense'
 
 const PAYMENT_OPTIONS = [
@@ -830,8 +830,16 @@ function ReceiptModal({ invoice, hospitalName, onClose }) {
   )
 }
 
-function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, onApprove, onReject, onRelease }) {
+// "Substituted Amoxicillin 500mg → Amoxil 500mg (Out of stock) by …" in the line's notes.
+function substitutionNote(rx) {
+  const match = String(rx.notes || '').match(/Substituted (.+?) → (.+?) \(([^)]*)\)/)
+  return match ? { from: match[1], to: match[2], reason: match[3] } : null
+}
+
+function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, onApprove, onReject, onRelease, onSubstitute }) {
   const status = getRxStatus(rx)
+  const swapped = substitutionNote(rx)
+  const canSwap = onSubstitute && (status === 'Pending' || (status === 'Approved' && !meta.quote))
   const ageMeta = getPrescriptionAgeMeta(rx.created_at)
   const statusMeta = {
     Pending: { color: 'yellow', label: 'Pending' },
@@ -862,6 +870,11 @@ function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, 
               ? <Badge color="green" label={`Paid at cashier · ${meta.quote.invoice_no}`} />
               : <Badge color="yellow" label={`Awaiting payment · ${formatKES(meta.quote.balance_kes)} · ${meta.quote.invoice_no}`} />)}
           </div>
+          {swapped && (
+            <div style={{ marginTop: '8px', fontSize: '12px', color: C.blue, fontWeight: 600 }}>
+              Substitute for {swapped.from} · {swapped.reason}
+            </div>
+          )}
           {(rx.approved_by || rx.dispensed_by || rx.reject_reason) && (
             <div style={{ marginTop: '10px', fontSize: '11px', color: C.sub, lineHeight: 1.6 }}>
               {rx.approved_by && <div>Approved by {rx.approved_by}</div>}
@@ -872,6 +885,16 @@ function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, 
         </div>
 
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {canSwap && (
+            <button
+              style={{ ...css.btn, ...css.btnGhost }}
+              disabled={actionBusy || !canApprovePrescription}
+              title={!canApprovePrescription ? 'Only pharmacists can substitute drugs' : 'Give a different drug when this one is not available'}
+              onClick={() => onSubstitute(rx)}
+            >
+              Substitute
+            </button>
+          )}
           {status === 'Pending' && (
             <>
               <button
@@ -941,6 +964,7 @@ function PatientGroupCard({
   onApprove,
   onReject,
   onRelease,
+  onSubstitute,
 }) {
   const counts = { Pending: 0, Approved: 0, Released: 0, Rejected: 0 }
   let totalAmount = 0
@@ -1086,11 +1110,114 @@ function PatientGroupCard({
                 onApprove={onApprove}
                 onReject={onReject}
                 onRelease={selectedRx => onRelease(group, [selectedRx])}
+                onSubstitute={onSubstitute ? selectedRx => onSubstitute(selectedRx, group) : null}
               />
             ))}
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+const SUBSTITUTE_REASONS = ['Out of stock', 'Not stocked here', 'Cheaper option', 'Patient request', 'Other']
+
+// Pick another drug from stock when the prescribed one is missing. Same generic first, then same class.
+function SubstituteModal({ rx, group, inventory, busy, onClose, onSave }) {
+  const [search, setSearch] = useState('')
+  const [pickId, setPickId] = useState(null)
+  const [reason, setReason] = useState('Out of stock')
+  const [note, setNote] = useState('')
+  const current = inventory.find(item => normalizeDrugText(item.drug_name) === normalizeDrugText(rx.drug_name)) || null
+  const generic = normalizeDrugText(rx.generic_name || current?.generic_name || '')
+  const firstWord = normalizeDrugText(rx.drug_name).split(' ')[0] || ''
+  const options = useMemo(() => {
+    const query = search.trim()
+    return inventory
+      .filter(item => Number(item.quantity_in_stock || 0) > 0 && normalizeDrugText(item.drug_name) !== normalizeDrugText(rx.drug_name))
+      .map(item => {
+        const itemGeneric = normalizeDrugText(item.generic_name || '')
+        const score = (generic && itemGeneric === generic ? 4 : 0)
+          + (firstWord.length > 3 && (normalizeDrugText(item.drug_name).includes(firstWord) || itemGeneric.includes(firstWord)) ? 2 : 0)
+          + (current?.category && item.category === current.category ? 1 : 0)
+        return { item, score }
+      })
+      .filter(option => (query ? matchesDrugSearch(query.toLowerCase(), option.item) : option.score > 0))
+      .sort((a, b) => b.score - a.score || String(a.item.drug_name).localeCompare(String(b.item.drug_name)))
+      .slice(0, 30)
+  }, [current?.category, firstWord, generic, inventory, rx.drug_name, search])
+  const pick = options.find(option => option.item.id === pickId)?.item || null
+  // Same safety checks as release: allergy (with drug classes, so penicillin catches amoxicillin), age, pregnancy.
+  const safety = useMemo(() => {
+    if (!pick) return []
+    const alerts = runCds({ rows: [{ drug_name: [pick.drug_name, pick.generic_name].filter(Boolean).join(' '), dosage: rx.dosage, frequency: rx.frequency }], patient: { allergies: group?.allergies, age: group?.age, gender: group?.gender } })
+      .filter(alert => alert.severity !== 'info')
+    if (!alerts.some(alert => alert.rule.startsWith('allergy')) && group?.allergies && matchesAllergyDrug(group.allergies, pick.drug_name, pick.generic_name)) {
+      alerts.unshift({ rule: 'allergy', severity: 'danger', message: `Patient allergy recorded: ${group.allergies}` })
+    }
+    return alerts
+  }, [group?.age, group?.allergies, group?.gender, pick, rx.dosage, rx.frequency])
+
+  return (
+    <div style={css.overlay} role="dialog" aria-modal="true" aria-label="Substitute drug">
+      <div style={{ ...css.modal, width: '560px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'flex-start', marginBottom: '12px' }}>
+          <div>
+            <h3 style={css.modalTitle}>Substitute drug</h3>
+            <div style={css.modalSub}>{group?.patientName || 'Patient'} · prescribed <b>{rx.drug_name}</b>{rx.dosage ? ` · ${rx.dosage}` : ''}{rx.frequency ? ` · ${rx.frequency}` : ''}</div>
+          </div>
+          <button style={{ ...css.btn, ...css.btnGhost, padding: '7px 12px' }} onClick={onClose} disabled={busy}>Close</button>
+        </div>
+
+        <input style={css.input} placeholder="Search stock by name or generic" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search stock" />
+        <div style={{ fontSize: '11px', color: C.sub, margin: '8px 0 6px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em' }}>
+          {search.trim() ? 'In stock' : 'Suggested (same drug or class, in stock)'}
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '260px', overflowY: 'auto' }}>
+          {options.length === 0 && <div style={{ fontSize: '13px', color: C.sub, padding: '10px 0' }}>{search.trim() ? 'Nothing in stock matches.' : 'No close match in stock. Search above.'}</div>}
+          {options.map(({ item, score }) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setPickId(item.id)}
+              aria-pressed={pickId === item.id}
+              style={{ textAlign: 'left', display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'center', padding: '10px 12px', borderRadius: '10px', cursor: 'pointer',
+                border: `1px solid ${pickId === item.id ? C.primary : C.border}`, background: pickId === item.id ? C.primaryL : C.surface, color: C.text }}
+            >
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: 'block', fontWeight: 700, fontSize: '13px' }}>{item.drug_name}{item.strength ? ` ${item.strength}` : ''}</span>
+                <span style={{ display: 'block', fontSize: '11px', color: C.sub }}>{[item.generic_name, item.dosage_form, score >= 4 ? 'same generic' : null].filter(Boolean).join(' · ')}</span>
+              </span>
+              <span style={{ fontSize: '11px', color: C.sub, whiteSpace: 'nowrap', textAlign: 'right' }}>{item.quantity_in_stock} in stock<br />{formatKES(item.selling_price)}</span>
+            </button>
+          ))}
+        </div>
+
+        <div style={{ ...css.row2, marginTop: '12px' }}>
+          <div>
+            <label style={css.label} htmlFor="sub-reason">Reason</label>
+            <select id="sub-reason" style={{ ...css.select, width: '100%' }} value={reason} onChange={event => setReason(event.target.value)}>
+              {SUBSTITUTE_REASONS.map(item => <option key={item}>{item}</option>)}
+            </select>
+          </div>
+          <div>
+            <label style={css.label} htmlFor="sub-note">Note (optional)</label>
+            <input id="sub-note" style={css.input} value={note} onChange={event => setNote(event.target.value)} placeholder="e.g. prescriber agreed" />
+          </div>
+        </div>
+        {safety.length > 0 && (
+          <div role="alert" style={{ marginTop: '10px', padding: '10px 12px', borderRadius: '10px', background: safety.some(alert => alert.severity === 'danger') ? C.dangerL : C.warnL, color: safety.some(alert => alert.severity === 'danger') ? C.danger : C.warn, fontSize: '12px', fontWeight: 700, lineHeight: 1.5 }}>
+            {safety.map(alert => <div key={alert.rule + alert.message}>{alert.message}</div>)}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '16px' }}>
+          <button style={{ ...css.btn, ...css.btnGhost }} onClick={onClose} disabled={busy}>Cancel</button>
+          <button style={{ ...css.btn, ...css.btnPri, ...(pick ? {} : { opacity: 0.5, cursor: 'not-allowed' }) }} disabled={!pick || busy} onClick={() => onSave({ rx, item: pick, reason, note: note.trim() })}>
+            {busy ? 'Saving...' : pick ? `Use ${pick.drug_name}` : 'Pick a drug'}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -1125,6 +1252,7 @@ export default function Pharmacy() {
   const [receiptModal, setReceiptModal] = useState(null)
   const [stewardshipModal, setStewardshipModal] = useState(null)
   const [stewardshipSaving, setStewardshipSaving] = useState(false)
+  const [substituteModal, setSubstituteModal] = useState(null)
 
   const pharmacyStaff = useMemo(() => {
     const onDutyIds = new Set(availableStaff.filter(isPharmacyStaffMember).map(member => member.id))
@@ -1259,7 +1387,7 @@ export default function Pharmacy() {
 
       const [pRes, vRes] = await Promise.all([
         patientIds.length > 0
-          ? supabase.from('patients').select('id,full_name,age,gender,phone,blood_group,allergies,chronic_conditions').in('id', patientIds)
+          ? supabase.from('patients').select('id,full_name,age,gender,phone,blood_group,allergies,chronic_conditions,patient_number').in('id', patientIds)
           : Promise.resolve({ data: [] }),
         visitIds.length > 0
           ? supabase.from('visits').select('*').in('id', visitIds)
@@ -1281,7 +1409,7 @@ export default function Pharmacy() {
         try {
           const { data: vitalsRows, error: vitalsError } = await supabase
             .from('vitals')
-            .select('id, visit_id, patient_id, bp_systolic, bp_diastolic, pulse_bpm, temperature_c, oxygen_sat, blood_sugar, respiratory_rate, recorded_by, recorded_at')
+            .select('id, visit_id, patient_id, weight_kg, height_cm, bp_systolic, bp_diastolic, pulse_bpm, temperature_c, oxygen_sat, blood_sugar, respiratory_rate, recorded_by, recorded_at')
             .eq('hospital_id', hospitalId)
             .in('visit_id', visitIds)
             .order('recorded_at', { ascending: false })
@@ -1492,6 +1620,7 @@ export default function Pharmacy() {
           phone: rx.patients?.phone || null,
           bloodGroup: rx.patients?.blood_group || null,
           visitNumber: rx.visits?.visit_number || null,
+          patientNumber: rx.patients?.patient_number || null,
           visitType: rx.visits?.visit_type || null,
           doctor: rx.visits?.assigned_doctor_name || rx.prescribed_by || null,
           speciality: rx.visits?.speciality || null,
@@ -2565,6 +2694,34 @@ export default function Pharmacy() {
     }
   }
 
+  // The prescribed drug is missing: give another one from stock. The line keeps its dose and quantity; the swap,
+  // reason and pharmacist go into the line's notes and the audit log.
+  async function handleSubstitute({ rx, item, reason, note }) {
+    if (!canApprovePrescription) { notifyWarning('Only pharmacists can substitute drugs.'); return }
+    const who = pharmacistName.trim() || 'Pharmacist'
+    const line = `Substituted ${rx.drug_name} → ${item.drug_name} (${reason}${note ? `: ${note.replace(/[()]/g, '')}` : ''}) by ${who} ${new Date().toLocaleString('en-KE')}`
+    const payload = { drug_name: item.drug_name, generic_name: item.generic_name || null, notes: [rx.notes, line].filter(Boolean).join('\n') }
+    setActionBusy(true)
+    const { error } = await executeWithFallback(
+      () => supabase.from('prescriptions').update(payload).eq('id', rx.id).eq('hospital_id', hospitalId),
+      async () => supabase.from('prescriptions').update(omitKeys(payload, ['generic_name', 'notes'])).eq('id', rx.id).eq('hospital_id', hospitalId),
+    )
+    setActionBusy(false)
+    if (error) { notifyError(`Could not substitute: ${error.message}`); return }
+    await logAudit(supabase, {
+      hospitalId,
+      userRole,
+      action: 'drug_substituted',
+      targetTable: 'prescriptions',
+      targetId: rx.id,
+      details: { from: rx.drug_name, to: item.drug_name, reason, note, pharmacist: who, patient: rx.patients?.full_name || null },
+    })
+    setSubstituteModal(null)
+    notifySuccess(`${rx.drug_name} replaced with ${item.drug_name}.`)
+    broadcastPrescriptionsChanged({ ids: [rx.id], source: 'pharmacy-substitute' })
+    fetchData()
+  }
+
   function toggleGroup(groupKey) {
     setExpandedGroups(prev => ({ ...prev, [groupKey]: !prev[groupKey] }))
   }
@@ -2615,6 +2772,7 @@ export default function Pharmacy() {
           handleApprove={handleApprove}
           setRejectModal={setRejectModal}
           openReleaseModal={openReleaseModal}
+          onSubstitute={canApprovePrescription ? (rx, group) => setSubstituteModal({ rx, group }) : null}
           FILTERS={FILTERS}
           C={C}
           css={css}
@@ -2650,6 +2808,17 @@ export default function Pharmacy() {
         formatKES={formatKES}
         getStaffRoleLabel={getStaffRoleLabel}
       />
+
+      {substituteModal && (
+        <SubstituteModal
+          rx={substituteModal.rx}
+          group={substituteModal.group}
+          inventory={inventory}
+          busy={actionBusy}
+          onClose={() => !actionBusy && setSubstituteModal(null)}
+          onSave={handleSubstitute}
+        />
+      )}
 
       {ppbRiskModal && (
         <div style={css.overlay}>

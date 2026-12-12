@@ -84,6 +84,8 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'access checks optimised' as check_name, case when (select count(*) from pg_policies where schemaname = 'public' and (coalesce(qual, '') || coalesce(with_check, '')) ~ '\m(pay_is_member|clin_can_access|priv_is_admin|blood_is_staff|hr_can_manage|hr_can_roster|guide_can_approve|pharm_is_staff|rec_can_access|can_manage_payments|can_take_payments|mortuary_can_access|is_payments_admin|lab_instrument_can_manage|service_is_records_staff)\(hospital_id\)') = 0 then 'OK' else 'PROBLEM: run this file again' end as result
     union all select 'policies using the fast form', (select count(*) || ' policies' from pg_policies where schemaname = 'public' and (coalesce(qual, '') || coalesce(with_check, '')) ~ 'rls_hospitals')
     union all select 'hospital indexes', case when not exists (select 1 from pg_class c join pg_namespace s on s.oid = c.relnamespace and s.nspname = 'public' join pg_attribute a on a.attrelid = c.oid and a.attname = 'hospital_id' and not a.attisdropped where c.relkind = 'r' and not exists (select 1 from pg_index i where i.indrelid = c.oid and i.indkey[0] = a.attnum)) then 'OK' else 'PROBLEM' end;

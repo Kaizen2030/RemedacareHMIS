@@ -253,6 +253,8 @@ grant execute on function public.services_can_manage(uuid), public.service_remov
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'price list protected' as check_name, case when exists (select 1 from pg_policies where tablename = 'charge_codes' and policyname = 'charge_codes_write') and not exists (select 1 from pg_policies where tablename = 'charge_codes' and policyname not in ('charge_codes_read', 'charge_codes_write')) then 'OK' else 'PROBLEM' end as result
     union all select 'department protocols', case when to_regclass('public.department_documents') is not null and to_regclass('public.department_document_reads') is not null then 'OK' else 'PROBLEM' end
     union all select 'protocol file storage (private)', case when exists (select 1 from storage.buckets where id = 'department-documents' and not public) then 'OK' else 'PROBLEM' end;

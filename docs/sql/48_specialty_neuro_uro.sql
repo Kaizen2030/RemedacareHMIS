@@ -152,4 +152,6 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'neurology and urology scoring' as check_name, case when (public.specialty_score('neurology', '{"gcs_e":"2","gcs_v":"2","gcs_m":"4"}')->'scores'->>'gcs') = '8' and (public.specialty_score('urology', '{"i1":"4","i2":"5","i3":"3","i4":"4","i5":"5","i6":"3","i7":"3"}')->'scores'->>'ipss') = '27' then 'OK' else 'PROBLEM' end as result;

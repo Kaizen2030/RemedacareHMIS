@@ -462,6 +462,8 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables and FEFO guard' as check_name, case when to_regclass('public.cd_register') is not null and to_regclass('public.ward_stock') is not null and exists (select 1 from pg_trigger where tgname = 'trg_drug_batches_fefo_guard') then 'OK' else 'PROBLEM' end as result
     union all select 'medicines marked controlled', (select count(*) || ' (mark them in Inventory, then record opening balances in the register)' from public.pharmacy_inventory where controlled_drug)
     union all select 'batches not linked to a stock item (matched by name)', (select count(*) || ' batches' from public.drug_batches where inventory_id is null and coalesce(quantity_remaining, 0) > 0);

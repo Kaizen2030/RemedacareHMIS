@@ -994,6 +994,8 @@ revoke execute on function public.micro_antibiogram(uuid, date, date, jsonb), pu
 grant execute on function public.micro_antibiogram(uuid, date, date, jsonb), public.micro_cluster_alerts(uuid, integer, date), public.micro_whonet_rows(uuid, date, date, boolean),
   public.micro_import(uuid, text, jsonb), public.micro_parse_value(text), public.micro_sir(text, text, numeric, numeric, numeric) to authenticated, service_role;
 
+notify pgrst, 'reload schema';
+
 commit;
 
 select 'reference data (EUCAST v16.1 breakpoints, WHONET codes)' as check_name, case when (select count(*) from public.micro_breakpoints where hospital_id is null) > 200 and (select count(*) from public.micro_organisms) >= 60 and (select count(*) from public.micro_mdr_categories) = 62 then 'OK' else 'PROBLEM' end as result

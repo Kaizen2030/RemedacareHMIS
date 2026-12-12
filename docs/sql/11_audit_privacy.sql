@@ -235,6 +235,8 @@ grant execute on function public.log_patient_access(uuid, uuid, text, text, text
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'audit log append-only' as check_name, case when exists (select 1 from pg_trigger where tgname = 'trg_audit_log_guard') then 'OK' else 'PROBLEM' end as result
     union all select 'access log + break-glass', case when to_regclass('public.patient_access_log') is not null and to_regprocedure('public.log_patient_access(uuid, uuid, text, text, text)') is not null then 'OK' else 'PROBLEM' end
     union all select 'clinical tables audited', case when (select count(*) from pg_trigger where tgname = 'trg_audit_change') >= 1 then 'OK' else 'PROBLEM' end;

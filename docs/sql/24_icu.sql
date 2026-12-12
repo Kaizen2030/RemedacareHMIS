@@ -306,5 +306,7 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when to_regclass('public.icu_admissions') is not null and to_regclass('public.icu_entries') is not null and exists (select 1 from pg_trigger where tgname = 'trg_icu_entries_before') then 'OK' else 'PROBLEM' end as result
     union all select 'SOFA and pump-rate checks', case when (public.sofa_score('{"pao2":80,"fio2":0.5,"resp_support":true,"platelets":40,"bilirubin":110,"noradrenaline":0.2,"gcs":8,"creatinine":350}')->>'total')::int = 19 and public.icu_infusion_rate(0.1, 'mcg/kg/min', 4, 50, 70) = 5.3 then 'OK' else 'PROBLEM' end;

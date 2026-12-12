@@ -26,4 +26,6 @@ create index if not exists referrals_referring_department on public.referrals(ho
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'department referral columns' as check_name, case when (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'referrals' and column_name in ('referring_department', 'declined_reason', 'declined_at')) = 3 then 'OK' else 'PROBLEM' end as result;

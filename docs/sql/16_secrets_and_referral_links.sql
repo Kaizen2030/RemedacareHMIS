@@ -260,6 +260,8 @@ grant execute on function public.referral_share_resolve(text) to service_role;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'credentials left in readable settings' as check_name, case when count(*) = 0 then 'OK' else count(*) || ' hospitals - send me this' end as result
       from public.hospitals where system_settings::text ~ '"(etims_secret|sha_api_key|mpesa_consumer_key|mpesa_consumer_sec|mpesa_passkey|sms_api_key|nhif_password|admin_pin)": ?"[^"]'
     union all select 'credentials moved', (select count(*) || ' saved, ' || count(*) filter (where vault_id is not null) || ' encrypted in Vault' from public.hospital_secrets)

@@ -8,6 +8,7 @@
 // The session token goes in "Authorization: Bearer rcp_…". Read-mostly; payments stay at the cashier.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.4'
 import { cancelAppointment, findPatient, patientSummary, PortalError, requestAppointment, type PortalPatient } from '../_shared/portalCore.ts'
+import { enrichRecord, PortalError as PortalV2Error, v2Actions } from './v2.ts'
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -83,9 +84,31 @@ Deno.serve(async (req) => {
 
     if (action === 'summary') {
       const records = []
-      for (const p of patients) records.push(await patientSummary(admin, p))
+      for (const p of patients) {
+        const record = await patientSummary(admin, p)
+        const [{ data: patient }, { data: settings }] = await Promise.all([
+          admin.from('patients').select('*').eq('id', p.patient_id).eq('hospital_id', p.hospital_id).maybeSingle(),
+          admin.from('portal_settings').select('*').eq('hospital_id', p.hospital_id).maybeSingle(),
+        ])
+        if (patient) {
+          const enriched = await enrichRecord({ sb: admin, patient, settings, phone })
+          Object.assign(record, enriched)
+          // The portal UI reads feature permissions from record.patient.
+          record.patient = { ...record.patient, ...enriched.flags }
+        }
+        records.push(record)
+      }
       await Promise.all(patients.map((p) => log(p, 'viewed')))
       return json({ ok: true, phone_hint: '07…' + String(phone).slice(-3), records, welcome: patients.find((p) => p.welcome_note)?.welcome_note || null })
+    }
+    if (v2Actions[action]) {
+      const p = findPatient(patients, body.patient_id)
+      const [{ data: patient }, { data: settings }] = await Promise.all([
+        admin.from('patients').select('*').eq('id', p.patient_id).eq('hospital_id', p.hospital_id).maybeSingle(),
+        admin.from('portal_settings').select('*').eq('hospital_id', p.hospital_id).maybeSingle(),
+      ])
+      if (!patient) throw new PortalError(404, 'That record is not linked to your phone number.')
+      return json(await v2Actions[action]({ sb: admin, patient, settings, phone }, body))
     }
     if (action === 'request_appointment') {
       const p = findPatient(patients, body.patient_id)
@@ -102,6 +125,7 @@ Deno.serve(async (req) => {
     throw new PortalError(400, 'Unknown action.')
   } catch (e) {
     if (e instanceof PortalError) return json({ error: e.message }, e.status)
+    if (e instanceof PortalV2Error) return json({ error: e.message }, e.status)
     console.error('patient-portal failed:', e)
     return json({ error: 'Something went wrong. Please try again.' }, 500)
   }

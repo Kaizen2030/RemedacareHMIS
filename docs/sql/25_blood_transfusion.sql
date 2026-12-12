@@ -744,6 +744,8 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when to_regclass('public.blood_requests') is not null and to_regclass('public.blood_transfusions') is not null and to_regclass('public.blood_donations') is not null and exists (select 1 from pg_trigger where tgname = 'blood_bank_units_safety_guard') then 'OK' else 'PROBLEM' end as result
     union all select 'compatibility rules', case when public.blood_groups_compatible('O-', 'AB+') and not public.blood_groups_compatible('A+', 'O+') and public.blood_plasma_compatible('AB+', 'O-') and not public.blood_plasma_compatible('O+', 'A+') then 'OK' else 'PROBLEM' end
     union all select 'units issued without a request (before this update)', (select count(*) || ' units' from public.blood_bank_units where status = 'Issued' and request_id is null);

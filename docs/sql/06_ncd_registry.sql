@@ -441,6 +441,8 @@ grant execute on function public.ncd_evaluate(jsonb, jsonb), public.ncd_targets(
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when (select count(*) from pg_class where oid in (to_regclass('public.ncd_enrolments'),
       to_regclass('public.ncd_visits'), to_regclass('public.ncd_tracing_tasks'), to_regclass('public.ncd_tracing_attempts'),
       to_regclass('public.ncd_condition_config'))) = 5 then 'OK' else 'PROBLEM' end as result

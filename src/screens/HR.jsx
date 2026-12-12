@@ -1013,14 +1013,14 @@ export default function HRStaff({ onNavigateDepartment }) {
     </div>}
 
     {/* Tabs */}
-    <div style={css.tabRow}>
+    <div style={css.tabRow} role="tablist" aria-label="HR sections">
      {[
       { key:'directory', label:'📋 Directory' },
       { key:'departments', label:' Departments' },
       { key:'onduty', label:'⏰ On Duty Today' },
       { key:'leave', label:`🌴 Leave (${onLeave})` },
      ].filter(() => isAdmin).concat(canViewPayroll ? [{ key:'payroll', label:'Payroll' }] : []).map(t => (
-      <button key={t.key} style={{...css.tab,...(tab===t.key?css.tabActive:{})}} onClick={() => setTab(t.key)}>{t.label}</button>
+      <button key={t.key} role="tab" aria-selected={tab===t.key} style={{...css.tab,...(tab===t.key?css.tabActive:{})}} onClick={() => setTab(t.key)}>{t.label}</button>
      ))}
     </div>
 

@@ -241,5 +241,7 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when to_regclass('public.theatre_cases') is not null and to_regclass('public.theatre_items') is not null and to_regclass('public.theatre_rooms') is not null then 'OK' else 'PROBLEM' end as result
     union all select 'WHO checklist enforced', case when public.theatre_phase_problem('sign_in', '{}') <> '' and exists (select 1 from pg_trigger where tgname = 'trg_theatre_cases_before') then 'OK' else 'PROBLEM' end;

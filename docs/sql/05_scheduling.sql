@@ -446,6 +446,8 @@ on conflict do nothing;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when (select count(*) from pg_class where oid in (to_regclass('public.provider_schedules'),
       to_regclass('public.provider_schedule_exceptions'), to_regclass('public.appointment_types'), to_regclass('public.appointment_reminders'),
       to_regclass('public.appointment_waitlist'))) = 5 then 'OK' else 'PROBLEM' end as result

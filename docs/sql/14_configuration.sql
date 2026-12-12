@@ -142,6 +142,8 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when (select count(*) from pg_class where oid in (to_regclass('public.price_lists'), to_regclass('public.charge_code_prices'),
       to_regclass('public.role_permissions'), to_regclass('public.workflow_form_overrides'))) = 4 then 'OK' else 'PROBLEM' end as result
     union all select 'changes go to the audit log', case when (select count(*) from pg_trigger where tgname = 'trg_audit_change' and tgrelid in (to_regclass('public.price_lists'),

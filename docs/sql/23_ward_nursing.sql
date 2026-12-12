@@ -221,5 +221,7 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when to_regclass('public.ward_observations') is not null and to_regclass('public.ward_care_plans') is not null and to_regclass('public.ward_risk_assessments') is not null then 'OK' else 'PROBLEM' end as result
     union all select 'NEWS2 scoring', case when (public.news2_score('{"rr":26,"spo2":90,"oxygen":true,"sbp":88,"hr":135,"consciousness":"C","temp":39.5}')->>'score')::int = 19 then 'OK' else 'PROBLEM' end;

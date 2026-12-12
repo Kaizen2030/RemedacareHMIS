@@ -38,7 +38,7 @@ export const ROLE_GUIDES = {
       { title: 'Open your queue', text: 'Consultation shows patients waiting for you. Click a patient to start.', path: '/consultation' },
       { title: 'Write the note', text: 'History, examination, diagnosis (ICD-10 search) and plan. The note saves a draft as you type, so a power cut does not lose it.', path: '/consultation' },
       { title: 'Order tests and prescribe', text: 'Lab and imaging orders go to those departments at once. Prescriptions go to the Pharmacy queue, with allergy and interaction checks.', path: '/consultation' },
-      { title: 'Use the guides', text: 'Clinical guides & references has local treatment guides (malaria, pneumonia, sepsis and more) and dose / renal calculators.', path: '/references' },
+      { title: 'Use the guides', text: 'The Library has care pathways, local treatment guides (malaria, pneumonia, sepsis and more) and dose / renal calculators.', path: '/references' },
       { title: 'Respond to critical results', text: 'Critical results & TDM shows values that need action now, with drug-level (TDM) advice.', path: '/critical-results' },
     ],
   },

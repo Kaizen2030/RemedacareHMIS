@@ -42,6 +42,8 @@ const footer = `
 
 commit;
 
+notify pgrst, 'reload schema';
+
 -- ---------------------------------------------------------------- health check (read-only)
 select check_name, case when ok then 'OK' else 'PROBLEM' end as result, detail from (
   select 'tables created' as check_name,
@@ -115,6 +117,8 @@ end $$;
   const foot = `
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'CHECK' as kind, check_name as name, case when ok then 'OK' else 'PROBLEM' end as detail from (
   select 'guard on hospital_users' as check_name, exists (select 1 from pg_trigger where tgname = 'trg_sec_guard_hospital_users') as ok
   union all select 'guard on staff', exists (select 1 from pg_trigger where tgname = 'trg_sec_guard_staff')
@@ -152,6 +156,13 @@ function strip(src) {
   return body
 }
 const MODULES = [
+  { out: '53_postgrest_clinical_relationships.sql', migration: '20270101000000_postgrest_clinical_relationships.sql', title: 'RESTORE API JOINS FOR PATIENTS AND VISITS IN PRESCRIPTIONS, ADMISSIONS AND MICROBIOLOGY', requires: 'clin_can_access(uuid)', requiresFile: '08_hiv_tb_maternity.sql',
+    check: `select 'PostgREST clinical relationships' as check_name, case when
+      exists (select 1 from pg_constraint where conname = 'prescriptions_patient_id_api_fk' and contype = 'f') and
+      exists (select 1 from pg_constraint where conname = 'prescriptions_visit_id_api_fk' and contype = 'f') and
+      exists (select 1 from pg_constraint where conname = 'admissions_patient_id_api_fk' and contype = 'f') and
+      exists (select 1 from pg_constraint where conname = 'micro_isolates_patient_id_api_fk' and contype = 'f')
+      then 'OK' else 'PROBLEM: a relationship was skipped because a column or data type differs' end as result;` },
   { out: '05_scheduling.sql', migration: '20261116000000_scheduling.sql', title: 'SCHEDULING ENGINE (clinic hours, no double-booking, SMS reminders, waiting list)',
     check: `select 'tables' as check_name, case when (select count(*) from pg_class where oid in (to_regclass('public.provider_schedules'),
       to_regclass('public.provider_schedule_exceptions'), to_regclass('public.appointment_types'), to_regclass('public.appointment_reminders'),
@@ -342,6 +353,8 @@ do $$ begin
   end if;
 end $$;
 `
-  writeFileSync(new URL(`./${m.out}`, import.meta.url), head + strip(src) + '\ncommit;\n\n' + m.check + '\n')
+  const body = strip(src)
+  const reload = /notify\s+pgrst\s*,\s*'reload schema'/i.test(body) ? '' : "notify pgrst, 'reload schema';\n\n"
+  writeFileSync(new URL(`./${m.out}`, import.meta.url), head + body + '\ncommit;\n\n' + reload + m.check + '\n')
   console.log('wrote docs/sql/' + m.out)
 }

@@ -138,5 +138,7 @@ grant execute on function public.dept_manages(uuid, text, text), public.shift_ed
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'department managers' as check_name, case when to_regclass('public.department_managers') is not null and to_regprocedure('public.dept_manages(uuid,text,text)') is not null then 'OK' else 'PROBLEM' end as result
     union all select 'roster editable per department', case when (select qual from pg_policies where tablename = 'staff_shifts' and policyname = 'staff_shifts_write') ~ 'shift_editable' then 'OK' else 'PROBLEM: run 51 again after 45' end;

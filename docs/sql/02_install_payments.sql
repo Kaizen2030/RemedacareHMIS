@@ -904,6 +904,8 @@ exception when others then null; end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 -- ---------------------------------------------------------------- health check (read-only)
 select check_name, case when ok then 'OK' else 'PROBLEM' end as result, detail from (
   select 'tables created' as check_name,

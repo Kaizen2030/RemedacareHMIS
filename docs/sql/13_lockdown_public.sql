@@ -115,6 +115,8 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'public (anon) table access' as check_name, case when count(*) = 0 then 'OK' else count(*) || ' grants left - send me this' end as result
       from information_schema.role_table_grants where table_schema = 'public' and grantee = 'anon'
     union all select 'definer functions open to anon', case when count(*) = 0 then 'OK' else count(*) || ' left - send me this' end

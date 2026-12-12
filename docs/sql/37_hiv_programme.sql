@@ -391,5 +391,7 @@ grant execute on function public.programme_defaulters(uuid, date), public.hiv_pr
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'HTS, visits and tracing' as check_name, case when to_regclass('public.hts_tests') is not null and to_regclass('public.hiv_visits') is not null and to_regclass('public.programme_tracing') is not null and to_regprocedure('public.hiv_programme_indicators(uuid,date,date)') is not null then 'OK' else 'PROBLEM' end as result
     union all select 'HTS algorithm and TB screen', case when public.hts_final_result('reactive', 'reactive') = 'positive' and public.hts_final_result('reactive', 'non_reactive') = 'inconclusive' and public.tb_screen_result(false, false, true, false) = 'presumptive' and public.pay_canonical_role('HTS Counsellor') = 'clinical' then 'OK' else 'PROBLEM' end;

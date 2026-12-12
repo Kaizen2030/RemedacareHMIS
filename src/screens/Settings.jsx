@@ -1004,13 +1004,15 @@ export default function Settings() {
 
   {/* TABS */}
   <div style={s.tabRow}>
+  <div role="tablist" aria-label="Settings sections" style={{ display: 'contents' }}>
   {visibleTabs.map(t => (
-  <button key={t.key}
+  <button key={t.key} role="tab" aria-selected={activeTab===t.key}
   style={{...s.tab, ...(activeTab===t.key?s.tabActive:{})}}
   onClick={() => handleTabClick(t)}>
   {t.label}
   </button>
   ))}
+  </div>
   {!isAdmin && (
   <button
   key="admin-settings"

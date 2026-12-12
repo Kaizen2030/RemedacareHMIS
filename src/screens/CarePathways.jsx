@@ -13,6 +13,8 @@ import { ApprovalBar, isHttpUrl } from './clinical/approval'
 import { ClinicalDocumentPanel } from './clinical/documents'
 import { builtinDefault, ContentManager, customItems, findRevision, isBuiltinHidden, RemoveItemButton, useClinicalContent } from './clinical/content'
 import ReaderLayout, { ReaderArticle, ReaderSection, ReaderTools } from './clinical/ReaderLayout'
+import ListSearch, { LIST_LIMIT, ShowAll } from './clinical/ListSearch'
+import { pathwayFields, searchClinical } from '../utils/clinicalSearch'
 
 const lines = (text) => String(text || '').split('\n').map((x) => x.trim()).filter(Boolean)
 
@@ -107,12 +109,13 @@ function PathwayEditor({ pathway, onCancel, onSave }) {
   )
 }
 
-export default function CarePathways() {
+export default function CarePathways({ embedded = false }) {
   const { navigationState, clearNavigationState, navigate, hospitalId } = useHospital()
   const content = useClinicalContent(hospitalId)
   const { revisions, canEdit } = content
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
+  const [showAll, setShowAll] = useState(false)
   const [selectedId, setSelectedId] = useState('')
   const [readerRequested, setReaderRequested] = useState(false)
   const [encounter, setEncounter] = useState(null)
@@ -144,8 +147,11 @@ export default function CarePathways() {
   }, [hospitalId])
   useEffect(() => { void loadApprovals() }, [loadApprovals])
 
-  const filtered = visible.filter((p) => (!category || p.category === category)
-    && (!search.trim() || `${p.title} ${p.category} ${p.summary} ${(p.match || []).join(' ')}`.toLowerCase().includes(search.trim().toLowerCase())))
+  const matches = searchClinical(visible.filter((p) => !category || p.category === category), search, pathwayFields)
+  const filtered = matches.map((m) => m.item)
+  const snippets = Object.fromEntries(matches.map((m) => [m.item.id, m.snippet]))
+  const searching = Boolean(search.trim() || category)
+  const listed = showAll ? filtered : filtered.slice(0, searching ? 30 : LIST_LIMIT)
   const selected = all.find((p) => p.id === selectedId) || filtered[0] || null
   const approvalTarget = selected ? { id: `pathway:${selected.id}`, version: selected.version } : null
   const approval = selected && approvals.find((a) => a.guide_id === approvalTarget.id && a.version === approvalTarget.version)
@@ -189,13 +195,10 @@ export default function CarePathways() {
           onRestoreAll={() => content.restoreAll('pathway', builtinIds)}
           onRestore={(id) => content.setHidden('pathway', id, false)} />
       )}
-      <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search pathways" aria-label="Search pathways" style={{ ...s.input, marginBottom: 8 }} />
-      <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Filter pathways by category" style={{ ...s.input, marginBottom: 10 }}>
-        <option value="">All pathways</option>
-        {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-      </select>
+      <ListSearch noun="pathways" query={search} onQuery={(v) => { setSearch(v); setShowAll(false) }} topics={[...categories].sort((a, b) => a.localeCompare(b))} topic={category}
+        onTopic={(v) => { setCategory(v); setShowAll(false) }} shown={listed.length} total={searching ? filtered.length : visible.length} />
       <nav aria-label="Care pathways" style={{ display: 'grid', gap: 2 }}>
-        {filtered.map((p) => {
+        {listed.map((p) => {
           const ok = approvals.some((a) => a.guide_id === `pathway:${p.id}` && a.version === p.version)
           const current = selected?.id === p.id
           return (
@@ -208,10 +211,12 @@ export default function CarePathways() {
                 {ok ? <Chip tone="green">approved</Chip> : <Chip tone="yellow">draft</Chip>}
                 {encounter?.suggestedId === p.id && <Chip tone="blue">suggested</Chip>}
               </div>
+              {snippets[p.id] && <div style={{ ...s.sub, marginTop: 3, fontStyle: 'italic', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>“{snippets[p.id]}”</div>}
             </button>
           )
         })}
       </nav>
+      <ShowAll hidden={filtered.length - listed.length} onShow={() => setShowAll(true)} noun="pathways" />
       {filtered.length === 0 && <div style={{ ...s.sub, padding: 10 }}>{visible.length ? 'No pathway matches this search.' : `No pathways at this hospital yet.${canEdit ? ' Use Add pathway to write one.' : ''}`}</div>}
     </>
   )
@@ -302,12 +307,12 @@ export default function CarePathways() {
       )
 
   return (
-    <section style={s.page}>
-      <header className="rc-reader-noprint" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <div>
+    <section style={embedded ? undefined : s.page}>
+      <header className="rc-reader-noprint" style={{ display: embedded && !encounter?.patientName ? 'none' : 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+        {!embedded && <div>
           <h1 style={s.h1}>Care Pathways</h1>
           <p style={{ ...s.sub, margin: '5px 0 0' }}>Step-by-step bedside workflows. Your hospital can edit, remove or replace any of them; approved versions are marked.</p>
-        </div>
+        </div>}
         {encounter?.patientName && <div style={{ padding: '9px 12px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.surface, fontSize: 12 }}><strong>Patient:</strong> {encounter.patientName}</div>}
       </header>
       {content.error && <div role="alert" style={s.err}>{content.error}</div>}

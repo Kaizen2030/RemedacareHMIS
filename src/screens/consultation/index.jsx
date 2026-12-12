@@ -33,6 +33,7 @@ import { isSelfPayMethod, unpaidInvoiceFields } from '../../utils/payments/invoi
 import { alertsByRow, loadHospitalInteractions, runCds } from '../../utils/cds'
 import { notifyError, notifySuccess, notifyWarning } from '../../notifications'
 import usePatientAccessLog from '../../hooks/useAccessLog'
+import { useNarrow } from '../../ui'
 import { priceForPayer } from '../../utils/hospitalConfig'
 
 const DISPOSITIONS = ['OPD - Send Home', 'Admit - Inpatient', 'Refer to Specialist', 'Send to Lab', 'Send to Pharmacy', 'Emergency Admit']
@@ -114,6 +115,8 @@ export default function Consultation() {
  const [queueLoading, setQueueLoading] = useState(true)
  const [saving, setSaving] = useState(false)
  const [selected, setSelected] = useState(null)
+ // Phone: the queue fills the screen; opening a patient shows only their consultation, with a way back.
+ const phone = useNarrow(720)
  const [vitals, setVitals] = useState(null)
  const [prevConsultations, setPrevConsultations] = useState([])
  const [labResults, setLabResults] = useState([])
@@ -1464,11 +1467,11 @@ async function handleSave() {
  )
 
  return (
-  <div style={s.page}>
+  <div style={phone ? { ...s.page, padding: '12px', height: 'auto' } : s.page}>
    <style>{`@keyframes spin{to{transform:rotate(360deg)}} @keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}} @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.6}}`}</style>
 
-   <div style={s.layout}>
-    <ConsultationQueue
+   <div style={phone ? s.layoutPhone : s.layout}>
+    {(!phone || !selected) && <ConsultationQueue
       visits={visits}
       search={search}
       setSearch={setSearch}
@@ -1478,10 +1481,11 @@ async function handleSave() {
       onSelect={selectVisit}
       loading={queueLoading}
       refresh={fetchVisits}
-      styles={s}
-    />
+      styles={phone ? { ...s, leftPanel: { ...s.leftPanel, width: '100%', boxSizing: 'border-box' } } : s}
+    />}
     {/* RIGHT PANEL */}
-    <div style={s.rightPanel}>
+    {(!phone || selected) && <div style={phone ? { ...s.rightPanel, overflow: 'visible' } : s.rightPanel}>
+     {phone && selected && <button type="button" onClick={() => setSelected(null)} style={s.backToQueue}>← Doctor queue</button>}
      {!selected ? (
       <div style={s.noSelection}>
        <div style={{ fontSize: '64px', marginBottom: '16px' }}></div>
@@ -1837,7 +1841,7 @@ async function handleSave() {
        </div>
       </>
      )}
-    </div>
+    </div>}
    </div>
   </div>
  )
@@ -1850,6 +1854,8 @@ const s = {
  loadWrap: { height: '80vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' },
  spinner: { width: '36px', height: '36px', border: '3px solid #e8ebe8', borderTop: '3px solid #0F6E56', borderRadius: '50%', animation: 'spin 0.9s linear infinite' },
  layout: { display: 'flex', gap: '16px', height: 'calc(100vh - 80px)', minHeight: 0 },
+ layoutPhone: { display: 'flex', flexDirection: 'column', gap: '12px', minHeight: 0 },
+ backToQueue: { alignSelf: 'flex-start', margin: '12px 12px 0', padding: '8px 12px', borderRadius: '9px', border: '1px solid #A6E3C8', background: '#ECFDF3', color: '#075A44', fontWeight: 700, fontSize: '13px', cursor: 'pointer' },
  leftPanel: { width: '280px', flexShrink: 0, background: '#fff', borderRadius: '12px', border: '1px solid #eee', padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column' },
  panelHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' },
  panelTitle: { fontSize: '15px', fontWeight: '700', color: '#111' },

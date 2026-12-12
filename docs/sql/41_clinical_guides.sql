@@ -75,4 +75,6 @@ grant execute on function public.guide_can_approve(uuid) to authenticated, servi
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'guide approvals' as check_name, case when to_regclass('public.clinical_guide_approvals') is not null and exists (select 1 from pg_trigger where tgname = 'trg_clinical_guide_approvals_before') then 'OK' else 'PROBLEM' end as result;

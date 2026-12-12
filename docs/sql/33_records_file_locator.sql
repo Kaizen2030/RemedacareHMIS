@@ -181,4 +181,6 @@ grant execute on function public.rec_can_access(uuid), public.records_deficienci
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'file locator and deficiency list' as check_name, case when to_regclass('public.record_files') is not null and to_regprocedure('public.records_deficiencies(uuid,date,date)') is not null then 'OK' else 'PROBLEM' end as result;

@@ -328,6 +328,8 @@ grant execute on function public.net_facilities(uuid) to service_role;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'portal tables' as check_name, case when to_regclass('public.portal_sessions') is not null and to_regclass('public.portal_settings') is not null then 'OK' else 'PROBLEM' end as result
     union all select 'portal sign-in is server-only', case when has_function_privilege('authenticated', 'public.portal_verify(text, text)', 'execute') then 'PROBLEM' else 'OK' end
     union all select 'Kenyan phone numbers recognised', case when public.portal_phone_norm('0712 345 678') = '254712345678' and public.portal_phone_norm('+254 112 345 678') = '254112345678' then 'OK' else 'PROBLEM' end

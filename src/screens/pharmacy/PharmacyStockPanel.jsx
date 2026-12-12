@@ -44,7 +44,7 @@ export default function PharmacyStockPanel({
           <span style={{ color: C.muted }}>to</span>
           <Badge color="green" label="Released with receipt" />
         </div>
-        <div style={{ fontSize: '12px', color: C.sub, flex: 1, minWidth: '220px' }}>
+        <div className="rc-phone-hide" style={{ fontSize: '12px', color: C.sub, flex: 1, minWidth: '220px' }}>
           Each patient card keeps pending, approved, rejected, and released lines together so pharmacy can see the whole medication story, then search stock by name or abbreviation before adding drugs to the POS cart.
         </div>
         <div style={{ minWidth: '280px', flex: 1 }}>

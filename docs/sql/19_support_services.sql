@@ -366,6 +366,8 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'service desk tables' as check_name, case when to_regclass('public.service_requests') is not null and to_regclass('public.service_assets') is not null and to_regclass('public.service_logs') is not null then 'OK' else 'PROBLEM' end as result
     union all select 'discharge creates a clean', case when exists (select 1 from pg_trigger where tgname = 'trg_beds_turnover') then 'OK' else 'SKIPPED - no beds table' end
     union all select 'internal functions server-only', case when has_function_privilege('authenticated', 'public.beds_turnover()', 'execute') then 'PROBLEM' else 'OK' end;

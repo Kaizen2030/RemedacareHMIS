@@ -600,6 +600,8 @@ grant execute on function public.clin_can_access(uuid), public.hiv_change_regime
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when (select count(*) from pg_class where oid in (to_regclass('public.hiv_art'), to_regclass('public.hiv_viral_loads'),
       to_regclass('public.tb_episodes'), to_regclass('public.tb_dot_log'), to_regclass('public.anc_pregnancies'), to_regclass('public.anc_contacts'),
       to_regclass('public.partograph_entries'), to_regclass('public.deliveries'), to_regclass('public.newborns'), to_regclass('public.immunisations'))) = 10 then 'OK' else 'PROBLEM' end as result

@@ -249,4 +249,6 @@ grant execute on function public.lab_instrument_create(uuid, text, text, text, t
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'analysers, maps and inbox' as check_name, case when to_regclass('public.lab_instruments') is not null and to_regclass('public.lab_instrument_results') is not null and (select count(*) from public.lab_instrument_maps where hospital_id is null) >= 30 and not has_function_privilege('authenticated', 'public.lab_instrument_ingest(text,jsonb)', 'execute') then 'OK' else 'PROBLEM' end as result;

@@ -281,6 +281,8 @@ grant execute on function public.clin_patient_age(uuid, date) to service_role;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when (select count(*) from pg_class where oid in (to_regclass('public.khis_mappings'), to_regclass('public.khis_settings'),
       to_regclass('public.report_schedules'), to_regclass('public.report_runs'))) = 4 then 'OK' else 'PROBLEM' end as result
     union all select 'MOH age bands', case when public.rpt_band(17, '711') = '15-19' and public.rpt_band(0.5, '710') = 'under 1' and public.rpt_band(52, '731') = '50+' then 'OK' else 'PROBLEM' end;

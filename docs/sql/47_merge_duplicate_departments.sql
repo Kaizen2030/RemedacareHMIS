@@ -106,5 +106,7 @@ grant execute on function public.department_merge_preview(uuid), public.departme
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select coalesce(h.name, d.hospital_id::text) as hospital, public.department_merge(d.hospital_id) as what_was_merged
       from (select distinct hospital_id from public.departments) d left join public.hospitals h on h.id = d.hospital_id;

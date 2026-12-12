@@ -1425,10 +1425,12 @@ export default function Reports() {
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 4, overflowX: 'auto', borderBottom: `1px solid ${C.border}`, marginBottom: 20 }}>
+      <div role="tablist" aria-label="Report sections" style={{ display: 'flex', gap: 4, overflowX: 'auto', borderBottom: `1px solid ${C.border}`, marginBottom: 20 }}>
         {TAB_OPTIONS.map(option => (
           <button
             key={option.id}
+            role="tab"
+            aria-selected={tab === option.id}
             onClick={() => setTab(option.id)}
             style={{ border: 'none', background: 'transparent', padding: '10px 14px', cursor: 'pointer', fontSize: 12.5, fontWeight: tab === option.id ? 800 : 600, color: tab === option.id ? C.primary : C.muted, borderBottom: `2px solid ${tab === option.id ? C.primary : 'transparent'}`, whiteSpace: 'nowrap' }}
           >

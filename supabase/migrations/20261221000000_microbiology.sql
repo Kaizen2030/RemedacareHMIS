@@ -1031,3 +1031,5 @@ revoke execute on function public.micro_antibiogram(uuid, date, date, jsonb), pu
   public.micro_import(uuid, text, jsonb) from public, anon;
 grant execute on function public.micro_antibiogram(uuid, date, date, jsonb), public.micro_cluster_alerts(uuid, integer, date), public.micro_whonet_rows(uuid, date, date, boolean),
   public.micro_import(uuid, text, jsonb), public.micro_parse_value(text), public.micro_sir(text, text, numeric, numeric, numeric) to authenticated, service_role;
+
+notify pgrst, 'reload schema';

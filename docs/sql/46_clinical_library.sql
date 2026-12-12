@@ -95,5 +95,7 @@ grant update (title, category, description, tags, link_url, guide_id) on public.
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'pathways and settings allowed' as check_name, case when pg_get_constraintdef((select oid from pg_constraint where conname = 'clinical_content_revisions_content_type_check')) ~ 'pathway' and has_table_privilege('authenticated', 'public.clinical_content_revisions', 'delete') then 'OK' else 'PROBLEM' end as result
     union all select 'library and links', case when exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'clinical_content_documents' and column_name = 'link_url') and (select file_size_limit from storage.buckets where id = 'clinical-content-files') = 52428800 then 'OK' else 'PROBLEM' end;

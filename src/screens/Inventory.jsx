@@ -435,16 +435,24 @@ export default function DrugInventory() {
  }
  }, [hospitalId]);
 
+ // Every active drug of this hospital, read 1,000 at a time (the server's page limit); the screen filters them.
  const loadInventory = async () => {
  if (!hospitalId) return;
- const from = (inventoryPage - 1) * INVENTORY_PAGE_SIZE;
- let query = supabase
- .from('pharmacy_inventory')
- .select('*')
- .eq('hospital_id', hospitalId) // ✅ scoped to this hospital only
- .eq('is_active', true)
- .order('drug_name');
- if (!error) setInventory(data || []);
+ const rows = [];
+ for (let from = 0; ; from += 1000) {
+  const { data, error } = await supabase
+  .from('pharmacy_inventory')
+  .select('*')
+  .eq('hospital_id', hospitalId) // ✅ scoped to this hospital only
+  .eq('is_active', true)
+  .order('drug_name')
+  .range(from, from + 999);
+  if (error) return;
+  rows.push(...(data || []));
+  if (!data || data.length < 1000) break;
+ }
+ setInventory(rows);
+ setInventoryTotal(rows.length);
  };
 
  const loadRecentSales = async () => {

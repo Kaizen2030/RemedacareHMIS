@@ -1611,21 +1611,23 @@ export default function Laboratory() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button style={{ ...s.btn, background: activeTab === 'dashboard' ? '#1a6fb5' : '#fff', color: activeTab === 'dashboard' ? '#fff' : '#1a6fb5', border: '1px solid #1a6fb5' }} onClick={() => setActiveTab('dashboard')}>
+          <div role="tablist" aria-label="Laboratory sections" style={{ display: 'contents' }}>
+          <button role="tab" aria-selected={activeTab === 'dashboard'} style={{ ...s.btn, background: activeTab === 'dashboard' ? '#1a6fb5' : '#fff', color: activeTab === 'dashboard' ? '#fff' : '#1a6fb5', border: '1px solid #1a6fb5' }} onClick={() => setActiveTab('dashboard')}>
             Dashboard
           </button>
-          <button style={{ ...s.btn, background: activeTab === 'tests' ? '#0F6E56' : '#fff', color: activeTab === 'tests' ? '#fff' : '#0F6E56', border: '1px solid #0F6E56' }} onClick={() => setActiveTab('tests')}>
+          <button role="tab" aria-selected={activeTab === 'tests'} style={{ ...s.btn, background: activeTab === 'tests' ? '#0F6E56' : '#fff', color: activeTab === 'tests' ? '#fff' : '#0F6E56', border: '1px solid #0F6E56' }} onClick={() => setActiveTab('tests')}>
             Tests
           </button>
-          <button style={{ ...s.btn, background: activeTab === 'technicians' ? '#7B5EA7' : '#fff', color: activeTab === 'technicians' ? '#fff' : '#7B5EA7', border: '1px solid #7B5EA7' }} onClick={() => setActiveTab('technicians')}>
+          <button role="tab" aria-selected={activeTab === 'technicians'} style={{ ...s.btn, background: activeTab === 'technicians' ? '#7B5EA7' : '#fff', color: activeTab === 'technicians' ? '#fff' : '#7B5EA7', border: '1px solid #7B5EA7' }} onClick={() => setActiveTab('technicians')}>
             Technicians
           </button>
-          <button style={{ ...s.btn, background: activeTab === 'referrals' ? '#B45309' : '#fff', color: activeTab === 'referrals' ? '#fff' : '#B45309', border: '1px solid #B45309' }} onClick={() => setActiveTab('referrals')}>
+          <button role="tab" aria-selected={activeTab === 'referrals'} style={{ ...s.btn, background: activeTab === 'referrals' ? '#B45309' : '#fff', color: activeTab === 'referrals' ? '#fff' : '#B45309', border: '1px solid #B45309' }} onClick={() => setActiveTab('referrals')}>
             Referrals
           </button>
-          <button style={{ ...s.btn, background: activeTab === 'analyzers' ? '#7B5EA7' : '#fff', color: activeTab === 'analyzers' ? '#fff' : '#7B5EA7', border: '1px solid #7B5EA7' }} onClick={() => setActiveTab('analyzers')}>
+          <button role="tab" aria-selected={activeTab === 'analyzers'} style={{ ...s.btn, background: activeTab === 'analyzers' ? '#7B5EA7' : '#fff', color: activeTab === 'analyzers' ? '#fff' : '#7B5EA7', border: '1px solid #7B5EA7' }} onClick={() => setActiveTab('analyzers')}>
             Analyzer inbox
           </button>
+          </div>
           {activeTab === 'referrals' ? (
             <button style={{ ...s.btn, background: '#B45309' }} onClick={openReferralModal}>+ New Referral</button>
           ) : activeTab === 'dashboard' ? (

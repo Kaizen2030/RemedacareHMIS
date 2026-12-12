@@ -665,7 +665,7 @@ export default function Appointments() {
   const [saving, setSaving] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
   const [weekStart, setWeekStart] = useState(() => getMonday(new Date()))
-  const [view, setView] = useState('week')
+  const [view, setView] = useState(() => (typeof window !== 'undefined' && window.innerWidth <= 720 ? 'list' : 'week'))
   const [search, setSearch] = useState('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
@@ -1210,9 +1210,11 @@ export default function Appointments() {
         </div>
 
         <div style={css.toolbar}>
-          <button type="button" style={{ ...css.btn, ...(view === 'week' ? css.btnPri : css.btnGhost) }} onClick={() => setView('week')}>Week View</button>
-          <button type="button" style={{ ...css.btn, ...(view === 'day' ? css.btnPri : css.btnGhost) }} onClick={() => setView('day')}>Day by clinician</button>
-          <button type="button" style={{ ...css.btn, ...(view === 'list' ? css.btnPri : css.btnGhost) }} onClick={() => setView('list')}>List View</button>
+          <div role="tablist" aria-label="Appointment views" style={{ display: 'contents' }}>
+            <button type="button" role="tab" aria-selected={view === 'week'} style={{ ...css.btn, ...(view === 'week' ? css.btnPri : css.btnGhost) }} onClick={() => setView('week')}>Week View</button>
+            <button type="button" role="tab" aria-selected={view === 'day'} style={{ ...css.btn, ...(view === 'day' ? css.btnPri : css.btnGhost) }} onClick={() => setView('day')}>Day by clinician</button>
+            <button type="button" role="tab" aria-selected={view === 'list'} style={{ ...css.btn, ...(view === 'list' ? css.btnPri : css.btnGhost) }} onClick={() => setView('list')}>List View</button>
+          </div>
           <button type="button" style={{ ...css.btn, ...css.btnGhost }} onClick={() => setShowSchedule(true)} disabled={!clinicalStaff.length}>Clinic hours</button>
           <button type="button" style={{ ...css.btn, ...(waitlistCount ? css.btnSoft : css.btnGhost) }} onClick={() => setShowWaitlist(true)}>Waiting list ({waitlistCount})</button>
           {view !== 'list' && (

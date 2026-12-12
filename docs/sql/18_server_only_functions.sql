@@ -40,6 +40,8 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'server-only functions callable by signed-in users' as check_name,
       coalesce(nullif(string_agg(f, ', '), ''), 'none - OK') as result
       from unnest(array['public.pay_user_context(uuid, uuid)', 'public.pay_access_level(uuid, uuid)',

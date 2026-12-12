@@ -155,4 +155,6 @@ grant execute on function public.moh405_register(uuid, date, date), public.moh40
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'register functions' as check_name, case when to_regprocedure('public.moh405_register(uuid,date,date)') is not null and to_regprocedure('public.moh406_register(uuid,date,date)') is not null and exists (select 1 from information_schema.columns where table_name = 'deliveries' and column_name = 'uterotonic') then 'OK' else 'PROBLEM' end as result;

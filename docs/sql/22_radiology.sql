@@ -189,5 +189,7 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'radiology extended' as check_name, case when exists (select 1 from information_schema.columns where table_name = 'radiology_orders' and column_name = 'critical_ack_at') and exists (select 1 from pg_trigger where tgname = 'trg_radiology_orders_before') then 'OK' else 'PROBLEM' end as result
     union all select 'accession numbers given to existing orders', (select count(*) || ' orders without one' from public.radiology_orders where accession_number is null);

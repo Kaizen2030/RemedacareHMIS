@@ -37,5 +37,7 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'admitting department' as check_name, case when exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'admissions' and column_name = 'admitting_department') then 'OK' else 'PROBLEM' end as result
     union all select 'active admissions without a department', (select count(*)::text from public.admissions where status = 'Active' and admitting_department is null);

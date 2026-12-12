@@ -357,5 +357,7 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'roster, leave and licences' as check_name, case when to_regclass('public.staff_shifts') is not null and to_regclass('public.staff_licences') is not null and exists (select 1 from pg_trigger where tgname = 'trg_staff_leave_before') then 'OK' else 'PROBLEM' end as result
     union all select 'existing leave records kept as approved', (select count(*) || ' records' from public.staff_leave where status = 'approved');

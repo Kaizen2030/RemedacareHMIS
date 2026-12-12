@@ -46,3 +46,7 @@ verify_jwt = false
 # Patient portal: patients have no Supabase account; the function checks its own portal session token.
 [functions.patient-portal]
 verify_jwt = false
+
+# The daily reminder worker authenticates with its CRON_SECRET header.
+[functions.portal-reminders]
+verify_jwt = false

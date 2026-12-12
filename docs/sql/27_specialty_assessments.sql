@@ -176,5 +176,7 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'table' as check_name, case when to_regclass('public.specialty_assessments') is not null and exists (select 1 from pg_trigger where tgname = 'trg_specialty_assessments_before') then 'OK' else 'PROBLEM' end as result
     union all select 'scoring (PHQ-9, visual acuity, CHA2DS2-VASc)', case when (public.specialty_score('mental_health', '{"q1":3,"q2":3,"q3":2,"q4":2,"q5":1,"q6":2,"q7":1,"q8":1,"q9":1}')->'scores'->>'phq9')::int = 16 and public.spec_va('6/60') = 0.1 and (public.specialty_score('cardiology', '{"af":"yes","age":70,"sex":"female","htn":true}')->'scores'->>'cha2ds2_vasc')::int = 3 then 'OK' else 'PROBLEM' end;

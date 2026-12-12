@@ -2618,6 +2618,8 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'WHO growth reference loaded' as check_name, case when (select count(*) from public.growth_reference) = 2362 then 'OK' else 'PROBLEM' end as result
     union all select 'z-score: boy 12 months 9.6 kg (WAZ about 0)', case when abs(public.growth_z(9.6, public.growth_lms('wfa', 1::smallint, 365)) - 0) < 0.1 then 'OK' else 'PROBLEM' end
     union all select 'orthopaedics / oncology templates', case when (public.specialty_score('oncology', '{"height_cm":170,"weight_kg":70}')->'scores'->>'bsa')::numeric = 1.82 then 'OK' else 'PROBLEM' end;

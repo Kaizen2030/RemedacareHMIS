@@ -163,5 +163,7 @@ end $$;
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when to_regclass('public.ed_attendances') is not null and to_regclass('public.ed_pathway_events') is not null then 'OK' else 'PROBLEM' end as result
     union all select 'triage colours', case when public.ed_colour(7, '{}', false) = 'red' and public.ed_colour(1, '{orange:Chest pain}', false) = 'orange' and public.ed_target_minutes('orange') = 10 then 'OK' else 'PROBLEM' end;

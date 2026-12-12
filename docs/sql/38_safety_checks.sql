@@ -460,6 +460,8 @@ grant execute on function public.dialysis_water_status(uuid), public.bed_isolati
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when to_regclass('public.dialysis_water_tests') is not null and to_regclass('public.patient_isolation') is not null and to_regclass('public.visitor_passes') is not null and to_regclass('public.scheduling_resources') is not null then 'OK' else 'PROBLEM' end as result
     union all select 'rules', case when public.dialysis_water_grade('total_chlorine', 0.2) = 'fail' and public.bed_isolation_problem(null, array['airborne']) is not null and public.visitor_in_hours('[{"from":"12:30","to":"14:00"}]', '13:00') then 'OK' else 'PROBLEM' end
     union all select 'bed isolation check', case when to_regclass('public.beds') is null then 'beds table not found - not installed' when exists (select 1 from pg_trigger where tgname = 'trg_beds_isolation_before') then 'OK' else 'PROBLEM' end

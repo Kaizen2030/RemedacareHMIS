@@ -196,6 +196,8 @@ grant execute on function public.sec_is_hospital_admin(uuid, uuid), public.sec_i
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'CHECK' as kind, check_name as name, case when ok then 'OK' else 'PROBLEM' end as detail from (
   select 'guard on hospital_users' as check_name, exists (select 1 from pg_trigger where tgname = 'trg_sec_guard_hospital_users') as ok
   union all select 'guard on staff', exists (select 1 from pg_trigger where tgname = 'trg_sec_guard_staff')

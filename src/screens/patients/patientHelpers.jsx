@@ -180,28 +180,6 @@ export function detectDuplicatePatientGroups(patients = []) {
 
  return [...groups.values()]
   .map((group) => group.filter((patient, index, arr) => arr.some(other => other.id !== patient.id && samePhoneFamily(patient.phone, other.phone))))
-
-useEffect(() => {
- const patientId = showDetail?.patient_id
- if (!hospitalId || !patientId) return undefined
- const channel = supabase.channel(`patient-workflow-events-${hospitalId}-${patientId}`)
-  .on('postgres_changes', {
-   event: 'INSERT',
-   schema: 'public',
-   table: 'workflow_events',
-   filter: `hospital_id=eq.${hospitalId}`,
-  }, ({ new: event }) => {
-   if (String(event?.patient_id || '') !== String(patientId)) return
-   setShowDetail(current => {
-    if (!current || String(current.patient_id) !== String(patientId)) return current
-    const events = current.workflowEvents || []
-    if (events.some(item => item.id === event.id)) return current
-    return { ...current, workflowEvents: [event, ...events] }
-   })
-  })
-  .subscribe()
- return () => { void supabase.removeChannel(channel) }
-}, [hospitalId, showDetail?.patient_id])
   .filter((group) => group.length > 1)
   .map((group) => {
    const unique = []
@@ -281,6 +259,11 @@ export function getPatientCardNumber(patient) {
 
 export function printPatientIdCard(hospitalName, patient) {
  const patientNumber = getPatientCardNumber(patient)
+ const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]))
+ const safePhotoUrl = /^https:\/\//i.test(String(patient?.photo_url || '')) ? escapeHtml(patient.photo_url) : ''
+ const photoMarkup = safePhotoUrl
+  ? `<img class="photo" src="${safePhotoUrl}" alt="Patient photo">`
+  : `<div class="photo fallback" aria-label="Patient initials">${escapeHtml(getInitials(patient?.full_name))}</div>`
  const qrMarkup = renderToStaticMarkup(
   <QRCodeSVG
    value={patientNumber}
@@ -315,13 +298,15 @@ export function printPatientIdCard(hospitalName, patient) {
       .header { background: #1A6B4A; color: #fff; padding: 4mm 5mm 3mm; }
       .hospital { font-size: 12px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; }
       .sub { font-size: 9px; opacity: 0.92; margin-top: 1mm; }
-      .body { display: grid; grid-template-columns: 1fr 24mm; gap: 3mm; padding: 4mm 5mm; flex: 1; }
-      .name { font-size: 14px; font-weight: 800; color: #123B2A; line-height: 1.15; margin-bottom: 2mm; }
-      .meta-row { font-size: 9.5px; color: #2F3D37; margin-bottom: 1.2mm; }
+      .body { display: grid; grid-template-columns: 15mm minmax(0, 1fr) 18mm; gap: 2.2mm; align-items: center; padding: 3mm 3.5mm; flex: 1; min-height: 0; }
+      .photo { width: 15mm; height: 19mm; border-radius: 2mm; object-fit: cover; border: 1px solid #D9E8E1; box-sizing: border-box; }
+      .photo.fallback { display: flex; align-items: center; justify-content: center; background: #E1F5EE; color: #0F6E56; font-size: 14px; font-weight: 800; }
+      .name { font-size: 11px; font-weight: 800; color: #123B2A; line-height: 1.1; margin-bottom: 1mm; overflow-wrap: anywhere; }
+      .meta-row { font-size: 8px; color: #2F3D37; margin-bottom: 0.7mm; }
       .meta-label { color: #597268; font-weight: 700; text-transform: uppercase; letter-spacing: 0.35px; margin-right: 1mm; font-size: 8px; }
       .blood { display: inline-block; margin-top: 1mm; background: #E1F5EE; color: #0F6E56; border: 1px solid #B4E5D0; border-radius: 999px; padding: 1mm 2.2mm; font-size: 8.5px; font-weight: 800; }
       .qr-wrap { display: flex; flex-direction: column; align-items: center; justify-content: space-between; }
-      .qr { width: 24mm; height: 24mm; display: flex; align-items: center; justify-content: center; background: #fff; border: 1px solid #D9E8E1; border-radius: 3mm; padding: 2mm; box-sizing: border-box; }
+      .qr { width: 18mm; height: 18mm; display: flex; align-items: center; justify-content: center; background: #fff; border: 1px solid #D9E8E1; border-radius: 2mm; padding: 0.7mm; box-sizing: border-box; }
       .qr svg { width: 100%; height: 100%; }
       .qr-caption { font-size: 7.5px; color: #5B6C65; text-align: center; word-break: break-word; margin-top: 1mm; }
       @media print {
@@ -335,18 +320,20 @@ export function printPatientIdCard(hospitalName, patient) {
     <div class="page">
       <div class="card">
         <div class="header">
-          <div class="hospital">${hospitalName || 'RemaCare Hospital'}</div>
+          <div class="hospital">${escapeHtml(hospitalName || 'RemaCare Hospital')}</div>
           <div class="sub">Official patient identification card</div>
         </div>
         <div class="body">
+          ${photoMarkup}
           <div>
-            <div class="name">${patient?.full_name || 'Patient name'}</div>
-            <div class="meta-row"><span class="meta-label">MRN</span>${patientNumber}</div>
-            <div class="meta-row"><span class="meta-label">DOB</span>${patient?.dob || '—'}</div>
-            <div class="meta-row"><span class="meta-label">Gender</span>${patient?.gender || '—'}</div>
-            <div class="meta-row"><span class="meta-label">Emergency</span>${patient?.next_of_kin_name || patient?.next_of_kin || '—'}</div>
-            <div class="meta-row"><span class="meta-label">Phone</span>${patient?.next_of_kin_phone || '—'}</div>
-            <div class="blood">Blood Group: ${patient?.blood_group || 'Not captured'}</div>
+            <div class="name">${escapeHtml(patient?.full_name || 'Patient name')}</div>
+            <div class="meta-row"><span class="meta-label">MRN</span>${escapeHtml(patientNumber)}</div>
+            <div class="meta-row"><span class="meta-label">DOB</span>${escapeHtml(patient?.dob || '—')}</div>
+            <div class="meta-row"><span class="meta-label">Gender</span>${escapeHtml(patient?.gender || '—')}</div>
+            <div class="meta-row"><span class="meta-label">Patient Tel</span>${escapeHtml(patient?.phone || '—')}</div>
+            <div class="meta-row"><span class="meta-label">Emergency</span>${escapeHtml(patient?.next_of_kin_name || patient?.next_of_kin || '—')}</div>
+            <div class="meta-row"><span class="meta-label">Emergency Tel</span>${escapeHtml(patient?.next_of_kin_phone || '—')}</div>
+            <div class="blood">Blood Group: ${escapeHtml(patient?.blood_group || 'Not captured')}</div>
           </div>
           <div class="qr-wrap">
             <div class="qr">${qrMarkup}</div>

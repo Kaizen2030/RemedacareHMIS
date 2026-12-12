@@ -11,6 +11,10 @@ import { ClinicalDocumentPanel } from './clinical/documents'
 import ReaderLayout, { ReaderSection, ReaderTools } from './clinical/ReaderLayout'
 import { builtinDefault, ContentManager, customItems, findRevision, isBuiltinHidden, RemoveItemButton, useClinicalContent } from './clinical/content'
 import ClinicalLibrary from './clinical/ClinicalLibrary'
+import ListSearch, { LIST_LIMIT, ShowAll } from './clinical/ListSearch'
+import { guideFields, searchClinical } from '../utils/clinicalSearch'
+import CarePathways from './CarePathways'
+import { canAccessScreen } from '../access'
 
 function GuideRevisionEditor({ guide, onCancel, onSave }) {
   const [form, setForm] = useState(() => ({
@@ -126,6 +130,9 @@ function Guides({ initial, hospitalId, content }) {
   const [closedSections, setClosedSections] = useState({})
   const [editing, setEditing] = useState(false)
   const [newGuide, setNewGuide] = useState(null)
+  const [query, setQuery] = useState('')
+  const [topic, setTopic] = useState('')
+  const [showAll, setShowAll] = useState(false)
   const [approvals, setApprovals] = useState([])
   const [err, setErr] = useState('')
   const load = useCallback(async () => {
@@ -142,6 +149,11 @@ function Guides({ initial, hospitalId, content }) {
   const hiddenIds = new Set(builtinIds.filter((id) => isBuiltinHidden(revisions, 'guide', id)))
   const visible = [...CLINICAL_GUIDES.filter((g) => !hiddenIds.has(g.id)), ...customGuides]
   const all = [...CLINICAL_GUIDES, ...customGuides]
+  const shownGuides = visible.map((g) => effectiveGuide(g, findRevision(revisions, 'guide', g.id)))
+  const topics = [...new Set(shownGuides.map((g) => g.topic).filter(Boolean))].sort((a, b) => a.localeCompare(b))
+  const matches = searchClinical(shownGuides.filter((g) => !topic || g.topic === topic), query, guideFields)
+  const searching = Boolean(query.trim() || topic)
+  const listed = showAll ? matches : matches.slice(0, searching ? 30 : LIST_LIMIT)
   // A guide opened by link (?guide=…) still shows even if this hospital removed it, with a notice.
   const baseGuide = all.find((g) => g.id === open) || visible[0] || null
   const revision = baseGuide ? findRevision(revisions, 'guide', baseGuide.id) : null
@@ -190,13 +202,17 @@ function Guides({ initial, hospitalId, content }) {
             onRestoreAll={() => content.restoreAll('guide', builtinIds)}
             onRestore={(id) => content.setHidden('guide', id, false)} />
         )}
-        {visible.map((g) => {
-          const item = effectiveGuide(g, findRevision(revisions, 'guide', g.id))
+        <ListSearch noun="guides" query={query} onQuery={(v) => { setQuery(v); setShowAll(false) }} topics={topics} topic={topic} onTopic={(v) => { setTopic(v); setShowAll(false) }}
+          shown={listed.length} total={searching ? matches.length : shownGuides.length} />
+        {listed.map(({ item, snippet }) => {
+          const g = item
           return <button key={g.id} type="button" onClick={() => { setOpen(g.id); setNewGuide(null); setEditing(false); setReaderRequested(true) }} style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 6px', border: 'none', borderRadius: 8, cursor: 'pointer', background: guide && g.id === guide.id ? C.primaryL : 'transparent', borderLeft: `3px solid ${guide && g.id === guide.id ? C.primary : 'transparent'}`, color: C.text, marginBottom: 2 }}>
             <div style={{ fontWeight: 700, fontSize: 13 }}>{item.title}</div>
-            <div style={{ display: 'flex', gap: 4, marginTop: 3 }}><span style={s.sub}>{item.topic}</span>{item.customGuide && <Chip tone="blue">hospital</Chip>}{approvalFor(item) ? <Chip tone="green">approved</Chip> : <Chip tone="yellow">draft</Chip>}</div>
+            <div style={{ display: 'flex', gap: 4, marginTop: 3, flexWrap: 'wrap' }}><span style={s.sub}>{item.topic}</span>{item.customGuide && <Chip tone="blue">hospital</Chip>}{approvalFor(item) ? <Chip tone="green">approved</Chip> : <Chip tone="yellow">draft</Chip>}</div>
+            {snippet && <div style={{ ...s.sub, marginTop: 3, fontStyle: 'italic', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>“{snippet}”</div>}
           </button>
         })}
+        <ShowAll hidden={matches.length - listed.length} onShow={() => setShowAll(true)} noun="guides" />
         {visible.length === 0 && <p style={{ ...s.sub, padding: 6 }}>No guides at this hospital yet.{canEdit ? ' Use Add guide to write the first one.' : ' Your clinical lead can add them.'}</p>}
       </nav>}
       article={<>
@@ -326,8 +342,10 @@ function References({ initialTopic, hospitalId, content }) {
     }).filter((r) => !hiddenIds.has(r.id)),
     ...custom,
   ], [revisions, hiddenIds, custom])
-  const rows = all.filter((r) => (!topic || r.topic === topic)
-    && (!q || `${r.title} ${r.publisher} ${r.where} ${r.note || ''}`.toLowerCase().includes(q.toLowerCase())))
+  const topicLabel = Object.fromEntries(REFERENCE_TOPICS)
+  const rows = searchClinical(all.filter((r) => !topic || r.topic === topic), q, (r) => ({
+    title: r.title, topic: topicLabel[r.topic] || r.topic, summary: `${r.publisher || ''} ${r.year || ''}`, body: [r.where, r.note],
+  })).map((m) => m.item)
   const saveRevision = async (reference) => {
     const { id, ...rest } = reference
     const result = await content.save('reference', id || `local-${crypto.randomUUID()}`, rest)
@@ -342,7 +360,7 @@ function References({ initialTopic, hospitalId, content }) {
         <div><label style={s.label} htmlFor="ref-topic">Topic</label>
           <select id="ref-topic" style={s.input} value={topic} onChange={(e) => setTopic(e.target.value)}><option value="">All topics</option>{REFERENCE_TOPICS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
         <div style={{ flex: '1 1 260px' }}><label style={s.label} htmlFor="ref-q">Search</label>
-          <input id="ref-q" style={s.input} placeholder="e.g. EUCAST, vancomycin, NEWS2" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <input id="ref-q" type="search" style={s.input} placeholder="e.g. EUCAST, vancomycin, sepsis" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div style={s.sub}>{rows.length} of {all.length}</div>
         {canEdit && hospitalId && <button type="button" style={{ ...s.btn, ...s.pri }} onClick={() => setAdding({ id: '', custom: true, topic: topic || REFERENCE_TOPICS[0][0], title: '', publisher: '', year: null, url: '', where: '', note: '' })}>Add reference</button>}
       </div>
@@ -388,21 +406,23 @@ function References({ initialTopic, hospitalId, content }) {
 
 export default function ClinicalReferences() {
   const [params] = useSearchParams()
-  const { hospitalId } = useHospital()
-  const [tab, setTab] = useState(params.get('library') ? 'library' : params.get('topic') ? 'references' : 'guides')
+  const { hospitalId, userRole } = useHospital()
+  const showPathways = canAccessScreen(userRole, '/care-pathways')
+  const [tab, setTab] = useState(params.get('library') ? 'library' : params.get('topic') ? 'references' : params.get('guide') ? 'guides' : params.get('tab') === 'pathways' && showPathways ? 'pathways' : 'guides')
   const content = useClinicalContent(hospitalId)
   return (
     <section style={s.page}>
       <header style={{ marginBottom: 14 }}>
-        <h1 style={s.h1}>Clinical guides &amp; references</h1>
-        <p style={{ ...s.sub, margin: '5px 0 0' }}>Guides written for RemedacareHMS from primary guidelines, approved by each hospital, the publications the clinical rules are built on, and your hospital's own library of documents. Local policy and your laboratory's own ranges take precedence.</p>
+        <h1 style={s.h1}>Library</h1>
+        <p className="rc-phone-hide" style={{ ...s.sub, margin: '5px 0 0' }}>Care pathways, clinical guides, the references behind the clinical rules, and your hospital's own documents. Local policy and your laboratory's ranges come first.</p>
       </header>
-      <nav role="tablist" style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${C.border}`, marginBottom: 14 }}>
-        {[['guides', 'Clinical guides'], ['references', 'References'], ['library', 'Library']].map(([k, l]) => (
+      <nav role="tablist" aria-label="Library sections" style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${C.border}`, marginBottom: 14, flexWrap: 'wrap' }}>
+        {[...(showPathways ? [['pathways', 'Care pathways']] : []), ['guides', 'Clinical guides'], ['references', 'References'], ['library', 'Hospital documents']].map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} type="button" onClick={() => setTab(k)} style={{ padding: '10px 14px', border: 'none', background: 'none', cursor: 'pointer', fontWeight: 700, color: tab === k ? C.primary : C.sub, borderBottom: `2px solid ${tab === k ? C.primary : 'transparent'}` }}>{l}</button>
         ))}
       </nav>
       {content.error && <div role="alert" style={{ ...s.err, marginBottom: 10 }}>{content.error}</div>}
+      {tab === 'pathways' && <CarePathways embedded />}
       {tab === 'guides' && <Guides initial={params.get('guide')} hospitalId={hospitalId} content={content} />}
       {tab === 'references' && <References initialTopic={params.get('topic')} hospitalId={hospitalId} content={content} />}
       {tab === 'library' && <ClinicalLibrary hospitalId={hospitalId} canEdit={content.canEdit} />}

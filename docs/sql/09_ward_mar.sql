@@ -176,6 +176,8 @@ grant execute on function public.mar_generate(uuid, integer), public.mar_times(t
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'tables' as check_name, case when to_regclass('public.mar_doses') is not null and to_regclass('public.ward_handovers') is not null then 'OK' else 'PROBLEM' end as result
     union all select 'documented doses protected', case when exists (select 1 from pg_trigger where tgname = 'trg_mar_doses_before') then 'OK' else 'PROBLEM' end
     union all select 'TDS → 06:00, 14:00, 22:00', case when public.mar_times('TDS') = array['06:00', '14:00', '22:00']::time[] then 'OK' else 'PROBLEM' end;

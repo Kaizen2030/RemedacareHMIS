@@ -167,4 +167,6 @@ grant execute on function public.exec_dashboard(uuid, date, date), public.matron
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'dashboard functions' as check_name, case when to_regprocedure('public.exec_dashboard(uuid,date,date)') is not null and to_regprocedure('public.matron_dashboard(uuid)') is not null and not has_function_privilege('authenticated', 'public.dash_metric(text,uuid,date,date)', 'execute') then 'OK' else 'PROBLEM' end as result;

@@ -340,6 +340,8 @@ grant execute on function public.icd_search(text, integer), public.loinc_search(
 
 commit;
 
+notify pgrst, 'reload schema';
+
 select 'ICD-10 codes' as check_name, (select count(*) || ' loaded' from public.icd10_codes) as result
     union all select 'LOINC codes', (select count(*) || ' loaded' from public.loinc_codes)
     union all select 'override audit trigger', case when exists (select 1 from pg_trigger where tgname = 'trg_cds_overrides_audit') then 'OK' else 'PROBLEM' end
