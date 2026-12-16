@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import supabase from '../supabase'
 import { useHospital } from '../context'
 import PatientSearch from '../components/PatientSearch'
+import GiveFromStock from '../components/GiveFromStock'
 import usePatientAccessLog from '../hooks/useAccessLog'
 import { C, Chip, s } from './ncd/ui'
 import { ADULT_SIGNS, CHILD_SIGNS, COLOURS, DISPOSITIONS, PATHWAYS, gcs, minutesToTarget, pathwayStatus, tews, triageColour } from '../utils/edTriage'
@@ -258,8 +259,10 @@ function AttendanceDrawer({ att, events, now, onClose, onChanged }) {
         {err && <div role="alert" style={{ ...s.err, marginTop: 10 }}>{err}</div>}
         {msg && <div role="status" style={{ ...s.ok, marginTop: 10 }}>{msg}</div>}
         <div style={{ display: 'flex', gap: 6, margin: '12px 0' }}>
-          {[['care', 'Care'], ['trauma', 'Trauma sheet'], ['retriage', 'Re-triage']].map(([k, l]) => <button key={k} type="button" onClick={() => setSection(k)} style={{ ...s.btn, ...(section === k ? s.soft : s.ghost) }}>{l}</button>)}
+          {[['care', 'Care'], ['drugs', 'Give drug'], ['trauma', 'Trauma sheet'], ['retriage', 'Re-triage']].map(([k, l]) => <button key={k} type="button" onClick={() => setSection(k)} style={{ ...s.btn, ...(section === k ? s.soft : s.ghost) }}>{l}</button>)}
         </div>
+
+        {section === 'drugs' && <div style={s.card}><GiveFromStock hospitalId={att.hospital_id} patient={att.patient_id ? { id: att.patient_id, full_name: name(att) } : null} visitId={att.visit_id || null} unknownLabel={att.patient_id ? '' : name(att)} defaultPlace="Emergency" /></div>}
 
         {section === 'care' && <>
           <div style={{ ...s.card, marginBottom: 10 }}>

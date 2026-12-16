@@ -26,7 +26,8 @@ import { buildQuoteMap, checkPaidQuoteMatches, findQuoteFor, QUOTE_NOTE_PATTERN,
 import { loadHospitalInteractions, pharmacyCdsAlerts, runCds } from '../../utils/cds'
 import { notifyError, notifyFromLegacyAlert, notifyInfo, notifySuccess, notifyWarning } from '../../notifications'
 import { openConfirmDialog } from '../../confirmDialog'
-import { controlledShortfalls, fefoIssue, recordControlledIssues } from '../../utils/pharmacyDispense'
+import { controlledShortfalls, fefoIssue, recordControlledIssues, satelliteDispense } from '../../utils/pharmacyDispense'
+import { MAIN, satelliteInventory, servesGroup } from '../../utils/departmentStock'
 
 // Ward medicines and the full prescription list, opened inside Pharmacy so the pharmacist works in one screen.
 const Prescriptions = lazy(() => import('../Prescriptions'))
@@ -862,6 +863,7 @@ function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
             <Badge color={statusMeta.color} label={statusMeta.label} />
             <Badge color={meta.stockColor} label={meta.stockLabel} />
+            {meta.wardGiven > 0 && status !== 'Released' && <Badge color="yellow" label={`${meta.wardGiven} already given from ward stock`} />}
             <Badge color={ageMeta.color} label={ageMeta.label} />
             <Badge color="purple" label={`${formatKES(meta.unitPrice)} each`} />
             <Badge color="gray" label={`Line total ${formatKES(meta.lineTotal)}`} />
@@ -1224,13 +1226,26 @@ function SubstituteModal({ rx, group, inventory, busy, onClose, onSave }) {
   )
 }
 
+const STATION_KEY = 'remedacare.pharmacy.station'
+const readStation = () => { try { return localStorage.getItem(STATION_KEY) || '' } catch { return '' } }
+
 export default function Pharmacy() {
   const { hospitalId, hospitalName, userRole } = useHospital()
   const { activeStaff, availableStaff } = useStaff()
 
   const [prescriptions, setPrescriptions] = useState([])
-  const [inventory, setInventory] = useState([])
-  const [drugBatches, setDrugBatches] = useState([])
+  const [mainInventory, setInventory] = useState([])
+  const [mainBatches, setDrugBatches] = useState([])
+  // Satellite pharmacies (maternity, oncology…): the pharmacist says where they work; that shelf is used.
+  const [satellites, setSatellites] = useState([])
+  const [stationName, setStationName] = useState(readStation)
+  const [stationStock, setStationStock] = useState([])
+  const [wardGiven, setWardGiven] = useState({})
+  const station = satellites.find(place => place.name === stationName) || null
+  const inventory = useMemo(() => (station ? satelliteInventory(mainInventory, stationStock) : mainInventory), [mainInventory, station, stationStock])
+  const drugBatches = useMemo(() => (station
+    ? stationStock.flatMap(line => (line.ward_stock_batches || []).map(batch => ({ ...batch, inventory_id: line.inventory_id, drug_name: line.drug_name, quantity_remaining: batch.quantity })))
+    : mainBatches), [mainBatches, station, stationStock])
   const [salesLedgerRows, setSalesLedgerRows] = useState([])
   const [invoiceRows, setInvoiceRows] = useState([])
   const [rxQuotes, setRxQuotes] = useState([])
@@ -1458,6 +1473,23 @@ export default function Pharmacy() {
     }
   }
 
+  // Satellite shelves, and doses already given from ward stock. Both stay empty until the department stock SQL is installed.
+  async function loadStation(name = stationName) {
+    if (!hospitalId) return
+    const [places, stock, given] = await Promise.all([
+      supabase.from('stock_locations').select('id, name, departments').eq('hospital_id', hospitalId).eq('kind', 'satellite').eq('active', true).order('name'),
+      name ? supabase.from('ward_stock').select('id, inventory_id, drug_name, quantity, par_level, ward_stock_batches(id, batch_number, expiry_date, quantity)').eq('hospital_id', hospitalId).eq('ward', name) : { data: [] },
+      supabase.from('ward_stock_moves').select('prescription_id, quantity').eq('hospital_id', hospitalId).eq('kind', 'use').is('reversed_by', null).not('prescription_id', 'is', null)
+        .gte('created_at', new Date(Date.now() - 14 * 86400000).toISOString()).limit(1000),
+    ])
+    setSatellites(places.data || [])
+    setStationStock(stock.data || [])
+    const sums = {}
+    for (const move of given.data || []) sums[move.prescription_id] = (sums[move.prescription_id] || 0) + Number(move.quantity || 0)
+    setWardGiven(sums)
+  }
+  useEffect(() => { void loadStation() }, [hospitalId, stationName, prescriptions]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     fetchData()
     void loadHospitalInteractions(supabase, hospitalId)
@@ -1522,6 +1554,7 @@ export default function Pharmacy() {
       stockLeft,
       stockLabel,
       stockColor,
+      wardGiven: wardGiven[String(rx?.id)] || 0,
       quote: rx?.id != null ? quoteMap[String(rx.id)] || null : null,
     }
   }
@@ -1538,10 +1571,11 @@ export default function Pharmacy() {
     return map
   }, [purchaseOrders])
 
-  function getMatchingBatches(inventoryItem) {
+  function getMatchingBatches(inventoryItem, batches = drugBatches) {
     if (!inventoryItem) return []
+    if (station && batches === drugBatches) return batches.filter(batch => String(batch.inventory_id) === String(inventoryItem.id))
     const names = [inventoryItem.drug_name, inventoryItem.generic_name].map(normalizeDrugText).filter(Boolean)
-    return drugBatches.filter(batch => {
+    return batches.filter(batch => {
       const batchName = normalizeDrugText(batch.drug_name)
       return names.some(name => batchName === name || batchName.includes(name) || name.includes(batchName))
     })
@@ -1600,7 +1634,7 @@ export default function Pharmacy() {
     }
   }, [stewardshipAlerts])
 
-  const grouped = useMemo(() => {
+  const allGroups = useMemo(() => {
     const map = new Map()
     prescriptions.forEach(rx => {
       const key = rx.visit_id || rx.patient_id || rx.id
@@ -1656,6 +1690,8 @@ export default function Pharmacy() {
     })
   }, [latestVitalsByVisit, nowTick, prescriptions, stewardshipAlerts])
 
+  const grouped = useMemo(() => (station ? allGroups.filter(group => servesGroup(station, group, getRequestingDepartmentLabel)) : allGroups), [allGroups, station])
+
   const pharmacyDepartments = useMemo(
     () => [...new Set(grouped.map(group => group.requestingDepartment).filter(Boolean))].sort((left, right) => left.localeCompare(right)),
     [grouped],
@@ -1679,13 +1715,14 @@ export default function Pharmacy() {
   }, [departmentFilter, grouped, rxFilter, rxSearch])
 
   const statusCounts = useMemo(() => {
-    const counts = { All: prescriptions.length, Pending: 0, Approved: 0, Released: 0, Rejected: 0 }
-    prescriptions.forEach(rx => {
+    const lines = grouped.flatMap(group => group.drugs)
+    const counts = { All: lines.length, Pending: 0, Approved: 0, Released: 0, Rejected: 0 }
+    lines.forEach(rx => {
       const status = getRxStatus(rx)
       counts[status] = (counts[status] || 0) + 1
     })
     return counts
-  }, [prescriptions])
+  }, [grouped])
 
   const summary = useMemo(() => {
     let totalValue = 0
@@ -1708,16 +1745,16 @@ export default function Pharmacy() {
 
     return {
       patientCards: grouped.length,
-      totalLines: prescriptions.length,
+      totalLines: statusCounts.All,
       totalValue,
       pendingPatients,
       readyValue,
       releasedToday,
     }
-  }, [grouped, prescriptions])
+  }, [grouped, statusCounts])
 
   const reorderItems = useMemo(() => {
-    return inventory
+    return mainInventory
       .filter(item => Number(item.quantity_in_stock || 0) <= Number(item.reorder_level || 10))
       .map(item => {
         const reorderKey = normalizeDrugText(item.drug_name)
@@ -1727,7 +1764,7 @@ export default function Pharmacy() {
         }
       })
       .sort((a, b) => Number(a.quantity_in_stock || 0) - Number(b.quantity_in_stock || 0))
-  }, [inventory, latestPoByDrug])
+  }, [mainInventory, latestPoByDrug])
 
   const analytics = useMemo(() => {
     const monthPrefix = new Date().toISOString().slice(0, 7)
@@ -1744,7 +1781,7 @@ export default function Pharmacy() {
     const topDispensed = Object.values(topMap).sort((a, b) => b.quantity - a.quantity).slice(0, 10)
 
     const thirtyDaysAgo = new Date(Date.now() - (30 * 24 * 60 * 60 * 1000))
-    const slowMoving = inventory.filter(item => {
+    const slowMoving = mainInventory.filter(item => {
       const drugKey = normalizeDrugText(item.drug_name)
       const lastSale = salesLedgerRows.find(row =>
         String(row.receipt_number || '').startsWith('RX-')
@@ -1753,9 +1790,9 @@ export default function Pharmacy() {
       return !lastSale || new Date(lastSale.sold_at || 0) < thirtyDaysAgo
     })
 
-    const shrinkage = inventory
+    const shrinkage = mainInventory
       .map(item => {
-        const batchTotal = getMatchingBatches(item)
+        const batchTotal = getMatchingBatches(item, mainBatches)
           .reduce((sum, batch) => sum + Number(batch.quantity_remaining || 0), 0)
         const stockTotal = Number(item.quantity_in_stock || 0)
         return {
@@ -1776,7 +1813,7 @@ export default function Pharmacy() {
       slowMoving,
       shrinkage,
     }
-  }, [getMatchingBatches, inventory, invoiceRows, salesLedgerRows])
+  }, [getMatchingBatches, mainBatches, mainInventory, invoiceRows, salesLedgerRows])
 
   function openStewardshipModal(item) {
     setStewardshipModal({
@@ -2242,7 +2279,7 @@ export default function Pharmacy() {
       notifyWarning(`Release blocked:\n\n${problems.join('\n')}`)
       return
     }
-    const cdProblems = await controlledShortfalls(supabase, hospitalId, selectedItems)
+    const cdProblems = await controlledShortfalls(supabase, hospitalId, selectedItems, station ? station.name : 'Pharmacy')
     if (cdProblems.length > 0) {
       notifyWarning(`Release blocked:\n\n${cdProblems.join('\n')}`)
       return
@@ -2361,7 +2398,17 @@ export default function Pharmacy() {
 
     setActionBusy(true)
 
-    for (const [, stock] of stockByInventoryId) {
+    if (station) {
+      const failed = await satelliteDispense(supabase, hospitalId, station.name, selectedItems, { reference: receiptNumber, patientId, visitId, name: form.released_by.trim() })
+      if (failed) {
+        setActionBusy(false)
+        notifyError(`Not released. ${failed}`)
+        void loadStation()
+        return
+      }
+    }
+
+    for (const [, stock] of station ? [] : stockByInventoryId) {
       // Database FEFO issue (batches + stock level in one transaction); falls back to the old path if not installed.
       const fefo = await fefoIssue(supabase, stock.item.id, stock.quantityNeeded, receiptNumber)
       if (fefo.error) {
@@ -2397,7 +2444,7 @@ export default function Pharmacy() {
       }
     }
 
-    const cdPostProblems = await recordControlledIssues(supabase, hospitalId, selectedItems, { patientId, recordedBy: form.released_by.trim() })
+    const cdPostProblems = station ? [] : await recordControlledIssues(supabase, hospitalId, selectedItems, { patientId, recordedBy: form.released_by.trim() })
     if (cdPostProblems.length > 0) notifyWarning(`Dispensed, but the controlled drug register entry failed — record it by hand:\n\n${cdPostProblems.join('\n')}`)
 
     for (const item of selectedItems) {
@@ -2740,6 +2787,14 @@ export default function Pharmacy() {
           {[['dispense', 'Dispense'], ['wards', 'Wards & all prescriptions']].map(([key, label]) => (
             <button key={key} type="button" aria-pressed={view === key} style={{ ...css.chip, ...(view === key ? css.chipActive : {}) }} onClick={() => { if (view === 'wards' && key === 'dispense') fetchData(); setView(key) }}>{label}</button>
           ))}
+          {satellites.length > 0 && view === 'dispense' && (
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: C.sub, marginLeft: 'auto' }}>Working at
+              <select style={{ ...css.input, width: 'auto', padding: '6px 8px' }} value={station?.name || ''} onChange={event => { const name = event.target.value; setStationName(name); setDepartmentFilter('All departments'); try { localStorage.setItem(STATION_KEY, name) } catch { /* private mode */ } }}>
+                <option value="">{MAIN}</option>
+                {satellites.map(place => <option key={place.id}>{place.name}</option>)}
+              </select>
+            </label>
+          )}
         </div>
         {view === 'wards' ? (
           <Suspense fallback={<EmptyState title="Loading..." text="" />}><Prescriptions embedded /></Suspense>

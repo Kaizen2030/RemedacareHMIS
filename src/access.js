@@ -37,7 +37,7 @@ const ROLE_PERMISSIONS = {
   },
   'Lab Technician': {
     screens: ['/dashboard', '/critical-results', '/references', '/laboratory', '/blood-bank', '/biomedical', '/antibiogram', '/microbiology', '/departments',
-              '/patients', '/telemedicine', '/hivtb', '/quality-safety'],
+              '/patients', '/telemedicine', '/hivtb', '/quality-safety', '/pharmacy-controls'],
     actions: ['post_lab_results', 'manage_antibiogram', 'manage_blood_bank',
               'view_patients', 'view_department'],
   },

@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import supabase from '../../supabase'
 import { performSyncableAction } from '../../utils/offlineSync'
+import { resolveDrug } from '../../utils/pharmacy'
+import { stockError } from '../../utils/departmentStock'
 
 const STATUS = {
   due: ['Due', '#175CD3', '#EFF8FF'], overdue: ['Overdue', '#B42318', '#FEF3F2'], given: ['Given', '#027A48', '#ECFDF3'],
@@ -19,12 +21,54 @@ export function effectiveStatus(dose, now = Date.now()) {
   return dose.status
 }
 
-export default function WardMar({ hospitalId, visitId, patientId, prescriptions = [], styles = {} }) {
+/** Where this dose comes from: the pack the pharmacy dispensed for the patient, or the ward's own stock (counted and billed). */
+function StockPick({ rows, drug, value, qty, onChange, input }) {
+  const match = resolveDrug(drug, rows).item
+  const first = String(drug || '').toLowerCase().split(/\s+/)[0]
+  const options = match ? [match] : rows.filter((r) => r.drug_name.toLowerCase().includes(first))
+  if (!options.length) return null
+  return (
+    <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+      <label style={{ fontSize: 11, color: '#475467', flex: '1 1 200px' }}>Taken from
+        <select style={input} value={value} onChange={(e) => onChange(e.target.value, qty)}>
+          <option value="">Patient&apos;s own pack (pharmacy)</option>
+          {options.map((r) => <option key={r.id} value={r.id}>Ward stock: {r.drug_name} ({Number(r.quantity)} left)</option>)}
+        </select>
+      </label>
+      {value && <label style={{ fontSize: 11, color: '#475467', width: 90 }}>Quantity<input type="number" min="0" style={input} value={qty} onChange={(e) => onChange(value, e.target.value)} /></label>}
+    </div>
+  )
+}
+
+export default function WardMar({ hospitalId, visitId, patientId, prescriptions = [], wardName = '', styles = {} }) {
   const [doses, setDoses] = useState([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [action, setAction] = useState(null) // { dose, status, reason, witness, notes }
   const [prn, setPrn] = useState({ rxId: '', witness: '', notes: '' })
+  const [stock, setStock] = useState([])
+  const [take, setTake] = useState({ id: '', qty: '1' })
+
+  const loadStock = useCallback(async () => {
+    if (!wardName) return
+    const { data } = await supabase.from('ward_stock').select('id, drug_name, quantity').eq('hospital_id', hospitalId).ilike('ward', wardName.replace(/[%_\\]/g, '\\$&')).gt('quantity', 0)
+    setStock(data || [])
+  }, [hospitalId, wardName])
+  useEffect(() => { void loadStock() }, [loadStock])
+  // A drug the pharmacy has not released yet most likely comes off the ward shelf.
+  const suggestTake = (drug, rxId) => {
+    const rx = prescriptions.find((r) => String(r.id) === String(rxId))
+    const match = rx && rx.status !== 'Released' ? resolveDrug(drug, stock).item : null
+    setTake({ id: match?.id || '', qty: '1' })
+  }
+  const takeProblem = () => { const line = stock.find((r) => r.id === take.id); return !line || (Number(take.qty) > 0 && Number(take.qty) <= Number(line.quantity)) ? '' : `Enter a quantity up to ${Number(line.quantity)}.` }
+  async function takeFromStock(rxId, note) {
+    if (!take.id) return ''
+    const rx = prescriptions.find((r) => String(r.id) === String(rxId))
+    const { error: e } = await supabase.rpc('dept_give', { p_stock: take.id, p_qty: Number(take.qty), p_patient: patientId, p_visit: visitId, p_ordered_by: rx?.prescribed_by || null, p_prescription: rxId ? String(rxId) : null, p_note: note || null })
+    setTake({ id: '', qty: '1' }); void loadStock()
+    return e ? `The dose is signed, but the ward stock was not updated: ${stockError(e)}` : ''
+  }
 
   const load = useCallback(async () => {
     if (!visitId) return
@@ -46,6 +90,7 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
     const a = action
     if (['held', 'refused', 'not_available', 'entered_in_error'].includes(a.status) && !a.reason.trim()) { setError('Give a reason.'); return }
     if (a.status === 'given' && CONTROLLED.test(a.dose.drug_name) && !a.witness.trim()) { setError('A second nurse must witness this drug — enter their name.'); return }
+    if (a.status === 'given' && takeProblem()) { setError(takeProblem()); return }
     setBusy(true); setError('')
     // Works offline: queued with the real time of administration, and held for review if another nurse
     // documented this dose on another device meanwhile (status no longer what this nurse saw).
@@ -60,14 +105,18 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
     setAction(null)
     if (offlineQueued) {
       setDoses((list) => list.map((d) => (d.id === a.dose.id ? { ...d, status: a.status, reason: a.reason.trim() || null, administered_by_name: 'saved on this device — waiting to sync' } : d)))
+      if (a.status === 'given' && take.id) setError('Offline: the dose is saved. Record the ward stock used when the connection returns.')
       return
     }
+    const stockProblem = a.status === 'given' ? await takeFromStock(a.dose.prescription_id, a.notes.trim()) : ''
     await load()
+    if (stockProblem) setError(stockProblem)
   }
   async function givePrn() {
     const rx = prnRx.find((r) => String(r.id) === String(prn.rxId))
     if (!rx) return
     if (CONTROLLED.test(rx.drug_name) && !prn.witness.trim()) { setError('A second nurse must witness this drug — enter their name.'); return }
+    if (takeProblem()) { setError(takeProblem()); return }
     setBusy(true); setError('')
     const now = new Date().toISOString()
     const { error: e, offlineQueued } = await performSyncableAction(supabase, { table: 'mar_doses', operation: 'insert', label: `${rx.drug_name} PRN — given`,
@@ -77,7 +126,9 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
     if (e) { setError(e.message); return }
     setPrn({ rxId: '', witness: '', notes: '' })
     if (offlineQueued) { setError('Offline: the PRN dose is saved on this device and will sync when the connection returns.'); return }
+    const stockProblem = await takeFromStock(rx.id, prn.notes.trim())
     await load()
+    if (stockProblem) setError(stockProblem)
   }
 
   const btn = (bg, fg) => ({ padding: '4px 9px', borderRadius: 7, border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 11, background: bg, color: fg })
@@ -106,7 +157,7 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
               </div>
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 {['due', 'missed'].includes(d.status) && <>
-                  <button type="button" style={btn('#039855', '#fff')} onClick={() => setAction({ dose: d, status: 'given', reason: d.status === 'missed' ? 'Given late' : '', witness: '', notes: '' })}>Give</button>
+                  <button type="button" style={btn('#039855', '#fff')} onClick={() => { suggestTake(d.drug_name, d.prescription_id); setPrn({ rxId: '', witness: '', notes: '' }); setAction({ dose: d, status: 'given', reason: d.status === 'missed' ? 'Given late' : '', witness: '', notes: '' }) }}>Give</button>
                   <button type="button" style={btn('#FFFAEB', '#B54708')} onClick={() => setAction({ dose: d, status: 'held', reason: '', witness: '', notes: '' })}>Hold</button>
                   <button type="button" style={btn('#FFFAEB', '#B54708')} onClick={() => setAction({ dose: d, status: 'refused', reason: '', witness: '', notes: '' })}>Refused</button>
                   <button type="button" style={btn('#F2F4F7', '#344054')} onClick={() => setAction({ dose: d, status: 'not_available', reason: '', witness: '', notes: '' })}>Not available</button>
@@ -131,6 +182,8 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
               <input style={input} value={action.witness} onChange={(e) => setAction((x) => ({ ...x, witness: e.target.value }))} />
             </label>
           )}
+          {action.status === 'given' && <StockPick rows={stock} drug={action.dose.drug_name} value={take.id} qty={take.qty} input={input} onChange={(id, qty) => setTake({ id, qty })} />}
+          {action.status === 'entered_in_error' && stock.length > 0 && <div style={{ fontSize: 11, color: '#B54708', marginTop: 6 }}>If it came from ward stock, also undo it in Drug stock.</div>}
           <label style={{ display: 'block', fontSize: 11, color: '#475467', marginTop: 6 }}>Note
             <input style={input} value={action.notes} onChange={(e) => setAction((x) => ({ ...x, notes: e.target.value }))} />
           </label>
@@ -145,13 +198,14 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
         <div style={{ borderTop: '1px solid #EAECF0', marginTop: 12, paddingTop: 10 }}>
           <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>As-needed (PRN) dose</div>
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: 6, alignItems: 'end' }}>
-            <select aria-label="PRN drug" style={input} value={prn.rxId} onChange={(e) => setPrn((x) => ({ ...x, rxId: e.target.value }))}>
+            <select aria-label="PRN drug" style={input} value={prn.rxId} onChange={(e) => { const rxId = e.target.value; setAction(null); suggestTake(prnRx.find((r) => String(r.id) === rxId)?.drug_name, rxId); setPrn((x) => ({ ...x, rxId })) }}>
               <option value="">Choose drug</option>{prnRx.map((rx) => <option key={rx.id} value={rx.id}>{rx.drug_name} {rx.dosage || ''}</option>)}
             </select>
             <input aria-label="Witness" style={input} placeholder="Witness (controlled)" value={prn.witness} onChange={(e) => setPrn((x) => ({ ...x, witness: e.target.value }))} />
             <input aria-label="PRN note" style={input} placeholder="Indication / pain score" value={prn.notes} onChange={(e) => setPrn((x) => ({ ...x, notes: e.target.value }))} />
             <button type="button" style={btn('#039855', '#fff')} disabled={busy || !prn.rxId} onClick={givePrn}>Give now</button>
           </div>
+          {prn.rxId && <StockPick rows={stock} drug={prnRx.find((r) => String(r.id) === String(prn.rxId))?.drug_name} value={take.id} qty={take.qty} input={input} onChange={(id, qty) => setTake({ id, qty })} />}
         </div>
       )}
     </section>

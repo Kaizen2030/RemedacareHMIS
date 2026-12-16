@@ -61,7 +61,8 @@ export const ROLE_GUIDES = {
       { title: 'Review each patient card', text: 'Approve or reject each line. Allergy, interaction and stewardship (AMR) warnings show on the card.', path: '/pharmacy' },
       { title: 'Dispense', text: 'Add approved drugs to the cart, check quantities and release. Release is blocked if stock is not enough.', path: '/pharmacy' },
       { title: 'Watch stock and expiry', text: 'Drug Inventory for stock levels and reorder points; Expiry Alerts for batches running out of date.', path: '/inventory' },
-      { title: 'Controlled drugs', text: 'Controlled drugs & ward stock keeps the register; every movement needs a witness.', path: '/pharmacy-controls' },
+      { title: 'Supply the departments', text: 'Drug stock & controlled drugs: send drugs to wards, theatre, emergency or another pharmacy, and see what was used on which patient.', path: '/pharmacy-controls' },
+      { title: 'Controlled drugs', text: 'Drug stock & controlled drugs keeps the register; every movement needs a witness.', path: '/pharmacy-controls' },
     ],
   },
   Accountant: {

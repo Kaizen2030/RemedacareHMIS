@@ -188,7 +188,7 @@ export default function WardBedPanel({
 
           {bedPanelTab === 'medication' && (isOccupied && (visit?.id || bed?.visit_id)
             ? <WardMar hospitalId={hospitalId || bed?.hospital_id} visitId={visit?.id || bed?.visit_id} patientId={patient?.id || bed?.patient_id}
-                prescriptions={workflowData.prescriptions || []} styles={styles} />
+                prescriptions={workflowData.prescriptions || []} wardName={ward?.name || ''} styles={styles} />
             : <div style={{ color: '#667085', fontSize: 12 }}>Admit a patient to this bed to see the medication chart.</div>)}
 
           {bedPanelTab === 'rounds' && <section>

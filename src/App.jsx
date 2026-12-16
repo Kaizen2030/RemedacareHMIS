@@ -17,6 +17,7 @@ import NavGroups from './components/NavGroups'
 import SideMenu from './components/SideMenu'
 import PhoneTabBar from './components/PhoneTabBar'
 import PhoneEnhancer from './components/PhoneEnhancer'
+import DeskTidy from './components/DeskTidy'
 import { useNarrow } from './ui'
 import { canonicalDepartmentName, uniqueDepartmentNames } from './utils/departmentNames'
 import { installErrorCapture } from './utils/problemReport'
@@ -123,7 +124,7 @@ const NAV_GROUPS = [
       { id: 'prescriptions', path: '/prescriptions', label: 'Prescriptions', icon: '' },
       { id: 'inventory', path: '/inventory', label: 'Drug Inventory', icon: '' },
       { id: 'expiry', path: '/expiry', label: 'Expiry Alerts', icon: '' },
-      { id: 'pharmacy-controls', path: '/pharmacy-controls', label: 'Controlled drugs & ward stock', icon: '' },
+      { id: 'pharmacy-controls', path: '/pharmacy-controls', label: 'Drug stock & controlled drugs', icon: '' },
     ],
   },
   {
@@ -248,7 +249,7 @@ const ROUTE_LABELS = {
   '/references': 'Library',
   '/prescriptions': 'Prescriptions',
   '/expiry': 'Expiry',
-  '/pharmacy-controls': 'Controlled drugs & ward stock',
+  '/pharmacy-controls': 'Drug stock & controlled drugs',
   '/dashboards': 'Management dashboards',
   '/pharmacy': 'Pharmacy',
   '/inventory': 'Inventory',
@@ -1596,6 +1597,7 @@ function AppShell() {
             </ShellModal>
           )}
 
+          <DeskTidy active={!phone} />
           <PhoneEnhancer active={phone} title={currentScreenLabel} rootSelector=".rc-main" />
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
@@ -1629,7 +1631,7 @@ function AppShell() {
             {renderProtectedRoute('/references', 'Library', <ClinicalReferences />)}
             {renderProtectedRoute('/prescriptions', 'Prescriptions', <Prescriptions />)}
             {renderProtectedRoute('/expiry', 'Expiry', <Expiry />)}
-            {renderProtectedRoute('/pharmacy-controls', 'Controlled drugs & ward stock', <PharmacyControls />)}
+            {renderProtectedRoute('/pharmacy-controls', 'Drug stock & controlled drugs', <PharmacyControls />)}
             {renderProtectedRoute('/dashboards', 'Management dashboards', <Dashboards />)}
             {renderProtectedRoute('/pharmacy', 'Pharmacy', <Pharmacy />)}
             {renderProtectedRoute('/inventory', 'Inventory', <DrugInventory />)}
@@ -1704,6 +1706,19 @@ const RESPONSIVE_CSS = `
 .rc-main header > div > button, .rc-main header > button { align-self: center; }
 .rc-main button:disabled { cursor: not-allowed; }
 .rc-main :focus-visible, .rc-sidebar :focus-visible { outline: 2px solid #12B76A; outline-offset: 2px; }
+/* Computers: compact boxes, inputs and buttons on every screen. Tile rows are marked by DeskTidy. */
+@media (min-width: 721px) {
+  .rc-main [data-tiles="grid"] { grid-template-columns: repeat(auto-fit, minmax(128px, 205px)) !important; gap: 8px !important; }
+  .rc-main [data-tiles="flex"] { gap: 8px !important; }
+  .rc-main [data-tiles="flex"] > * { max-width: 205px; }
+  .rc-main [data-tiles] > * { padding: 8px 12px !important; min-height: 0 !important; }
+  .rc-main [data-tile-num] { font-size: 17px !important; line-height: 1.25 !important; }
+  .rc-main :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], [type="file"]), select) { padding-top: 6px !important; padding-bottom: 6px !important; min-height: 0 !important; font-size: 12.5px !important; }
+  .rc-main > * :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], [type="file"]), select)[style*="height: 4"] { height: 34px !important; }
+  .rc-main button:is([style*="padding: 8px 1"], [style*="padding: 8px 2"], [style*="padding: 9px 1"], [style*="padding: 9px 2"], [style*="padding: 10px 1"], [style*="padding: 10px 2"], [style*="padding: 11px 1"], [style*="padding: 11px 2"], [style*="padding: 12px 1"], [style*="padding: 12px 2"], [style*="padding: 13px 1"], [style*="padding: 13px 2"], [style*="padding: 14px 1"], [style*="padding: 14px 2"]):not([style*="text-align: left"], [role="option"]) { padding-top: 6px !important; padding-bottom: 6px !important; min-height: 0 !important; font-size: 12.5px !important; }
+  .rc-main :is([style*="font-size: 20px"], [style*="font-size: 21px"], [style*="font-size: 22px"], [style*="font-size: 24px"], [style*="font-size: 26px"], [style*="font-size: 28px"], [style*="font-size: 30px"], [style*="font-size: 32px"], [style*="font-size: 34px"], [style*="font-size: 36px"]):not(h1, svg, [aria-hidden="true"]) { font-size: 17px !important; line-height: 1.3 !important; }
+  .rc-main :is([style*="border-radius"][style*="padding: 16px"], [style*="border-radius"][style*="padding: 18px"], [style*="border-radius"][style*="padding: 20px"], [style*="border-radius"][style*="padding: 22px"], [style*="border-radius"][style*="padding: 24px"]):not(button, [role="dialog"]) { padding: 12px 14px !important; }
+}
 @media (max-width: 900px) {
   .rc-sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 1300; width: min(280px, 86vw) !important; overflow-y: auto;
     transform: translateX(-105%); transition: transform .2s ease; box-shadow: 0 0 40px rgba(15,23,42,.35); }

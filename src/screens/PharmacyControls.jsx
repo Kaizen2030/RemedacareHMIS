@@ -1,10 +1,12 @@
-// Controlled drugs and ward stock: the controlled-drug register per location with running balances and a second-person
+// Department stock, requests and drug flow (screens/stock/DepartmentStock.jsx), and the controlled drugs: the controlled-drug register per location with running balances and a second-person
 // witness, the witness queue, ward imprest stock (par levels, use, counts) and top-up requests issued by the pharmacy
 // first-expiry-first-out. Data and rules: 20261208000000_pharmacy_controls.sql (mirrored in utils/pharmacyControls.js).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import supabase from '../supabase'
 import { fetchAll } from '../utils/fetchAll'
 import { useHospital } from '../context'
+import { resolveRole } from '../access'
+import { FinishTab, FlowTab, PlacesTab, RequestsTab, StockTab } from './stock/DepartmentStock'
 import PatientSearch from '../components/PatientSearch'
 import { C, Chip, s } from './ncd/ui'
 import { CD_TYPES, cdPreview, cdTypesFor, isPharmacy, topUpLines } from '../utils/pharmacyControls'
@@ -20,8 +22,11 @@ const NAME_KEY = 'remedacare.pharmacyControls.name'
 const readName = () => { try { return localStorage.getItem(NAME_KEY) || '' } catch { return '' } }
 
 export default function PharmacyControls() {
-  const { hospitalId } = useHospital()
-  const [tab, setTab] = useState('register')
+  const { hospitalId, userRole } = useHospital()
+  const [tab, setTab] = useState('')
+  const [places, setPlaces] = useState(null)      // null: the department stock SQL is not installed
+  const [ready, setReady] = useState(false)
+  const [counts, setCounts] = useState({})
   const [meds, setMeds] = useState([])
   const [wards, setWards] = useState([])
   const [me, setMe] = useState(null)
@@ -33,7 +38,7 @@ export default function PharmacyControls() {
     if (!hospitalId) return
     void (async () => {
       const [m, w, u, p] = await Promise.all([
-        fetchAll(() => supabase.from('pharmacy_inventory').select('id, drug_name, controlled_drug, quantity_in_stock').eq('hospital_id', hospitalId).order('drug_name').order('id')),
+        fetchAll(() => supabase.from('pharmacy_inventory').select('*').eq('hospital_id', hospitalId).order('drug_name').order('id')),
         supabase.from('wards').select('name').eq('hospital_id', hospitalId).order('name'),
         supabase.auth.getUser(),
         supabase.rpc('pharm_is_staff', { p_hospital: hospitalId }),
@@ -43,25 +48,54 @@ export default function PharmacyControls() {
       setMe(u?.data?.user?.id || null); setIsPharm(Boolean(p.data))
     })()
   }, [hospitalId])
+  const loadPlaces = useCallback(async () => {
+    if (!hospitalId) return
+    const { data, error } = await supabase.from('stock_locations').select('*').eq('hospital_id', hospitalId).eq('active', true).order('name')
+    setPlaces(error ? null : data || []); setReady(true)
+  }, [hospitalId])
+  useEffect(() => { void loadPlaces() }, [loadPlaces])
+  const installed = places !== null
+  const loadCounts = useCallback(async () => {
+    if (!hospitalId || !installed) return
+    const [r, f] = await Promise.all([
+      supabase.from('ward_topup_requests').select('id').eq('hospital_id', hospitalId).in('status', ['requested', 'issued']).limit(200),
+      supabase.from('ward_stock_moves').select('id').eq('hospital_id', hospitalId).eq('kind', 'use').is('reversed_by', null).or('order_status.eq.pending,billing.eq.no_patient').limit(200),
+    ])
+    setCounts({ requests: (r.data || []).length, finish: (f.data || []).length })
+  }, [hospitalId, installed])
+  useEffect(() => { void loadCounts(); const t = setInterval(loadCounts, 60000); return () => clearInterval(t) }, [loadCounts, tab])
   useEffect(() => { try { localStorage.setItem(NAME_KEY, myName) } catch { /* private mode */ } }, [myName])
 
-  const ctx = { hospitalId, meds, wards, me, myName, isPharm, setErr }
+  const canSign = ['Doctor', 'Admin'].includes(resolveRole(userRole))
+  const ctx = { hospitalId, meds, wards, me, myName, isPharm, setErr, places: places || [], canSign, onChanged: loadCounts, reload: loadPlaces }
+  const label = (text, n) => (n ? `${text} (${n})` : text)
+  const tabs = installed
+    ? [['stock', 'Stock'], ['requests', label('Requests', counts.requests)], ['finish', label('To finish', counts.finish)], ['flow', 'Drug flow'], ['register', 'Controlled drug register'], ['witness', 'Waiting for witness'], ...(isPharm ? [['places', 'Places']] : [])]
+    : [['register', 'Controlled drug register'], ['witness', 'Waiting for witness'], ['ward', 'Ward stock'], ['topups', 'Top-up requests']]
+  const current = tab || (installed ? 'stock' : 'register')
   return (
     <div style={s.page}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
-        <div><h1 style={s.h1}>Controlled drugs & ward stock</h1><div style={s.sub}>Every controlled entry needs a second person to witness it with their own login. Stock leaves the pharmacy first-expiry-first-out.</div></div>
+        <div><h1 style={s.h1}>Drug stock & controlled drugs</h1><div style={s.sub}>Stock in every pharmacy and department, and who used it.</div></div>
         <div style={{ minWidth: 220 }}><label style={s.label} htmlFor="pc-name">Your name (for signatures)</label><input id="pc-name" style={s.input} value={myName} onChange={(e) => setMyName(e.target.value)} /></div>
       </div>
       {err && <div role="alert" style={s.err}>{err}</div>}
       <div role="tablist" aria-label="Sections" style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
-        {[['register', 'Controlled drug register'], ['witness', 'Waiting for witness'], ['ward', 'Ward stock'], ['topups', 'Top-up requests']].map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setErr('') }} style={{ ...s.btn, ...(tab === k ? s.pri : s.ghost) }}>{l}</button>
+        {ready && tabs.map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={current === k} onClick={() => { setTab(k); setErr('') }} style={{ ...s.btn, ...(current === k ? s.pri : s.ghost) }}>{l}</button>
         ))}
       </div>
-      {tab === 'register' && <Register {...ctx} />}
-      {tab === 'witness' && <WitnessQueue {...ctx} />}
-      {tab === 'ward' && <WardStock {...ctx} />}
-      {tab === 'topups' && <TopUps {...ctx} />}
+      {ready && <>
+        {current === 'stock' && <StockTab {...ctx} />}
+        {current === 'requests' && <RequestsTab {...ctx} />}
+        {current === 'finish' && <FinishTab {...ctx} />}
+        {current === 'flow' && <FlowTab {...ctx} />}
+        {current === 'places' && <PlacesTab {...ctx} />}
+        {current === 'register' && <Register {...ctx} />}
+        {current === 'witness' && <WitnessQueue {...ctx} />}
+        {current === 'ward' && <WardStock {...ctx} />}
+        {current === 'topups' && <TopUps {...ctx} />}
+      </>}
     </div>
   )
 }

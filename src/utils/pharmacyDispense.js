@@ -12,7 +12,7 @@ export async function fefoIssue(db, inventoryId, qty, reference) {
 }
 
 /** Controlled items whose pharmacy register balance is too low. Returns problem strings (empty when fine / not installed). */
-export async function controlledShortfalls(db, hospitalId, items) {
+export async function controlledShortfalls(db, hospitalId, items, location = 'Pharmacy') {
   const controlled = items.filter((i) => i.inventoryItem?.controlled_drug)
   if (!controlled.length) return []
   const { data, error } = await db.rpc('cd_balances', { p_hospital: hospitalId })
@@ -21,11 +21,23 @@ export async function controlledShortfalls(db, hospitalId, items) {
   for (const i of controlled) need.set(i.inventoryItem.id, (need.get(i.inventoryItem.id) || 0) + Number(i.quantity || 0))
   const problems = []
   for (const [id, qty] of need) {
-    const bal = Number((data || []).find((b) => b.inventory_id === id && String(b.location).toLowerCase() === 'pharmacy')?.balance || 0)
+    const bal = Number((data || []).find((b) => b.inventory_id === id && String(b.location).toLowerCase() === location.toLowerCase())?.balance || 0)
     const name = controlled.find((i) => i.inventoryItem.id === id).inventoryItem.drug_name
-    if (bal < qty) problems.push(`${name}: controlled drug register (pharmacy) shows ${bal}, need ${qty}. Record the receipt in Controlled drugs & ward stock first.`)
+    if (bal < qty) problems.push(`${name}: controlled drug register (${location === 'Pharmacy' ? 'pharmacy' : location}) shows ${bal}, need ${qty}. Record the receipt in Drug stock & controlled drugs first.`)
   }
   return problems
+}
+
+/** Release from a satellite pharmacy's own shelf; the database also writes the controlled-drug register. Returns an error text or ''. */
+export async function satelliteDispense(db, hospitalId, location, items, { reference, patientId, visitId, name } = {}) {
+  for (const i of items) {
+    const { error } = await db.rpc('dept_dispense', {
+      p_hospital: hospitalId, p_location: location, p_inventory: i.inventoryItem.id, p_qty: Number(i.quantity || 0), p_reference: reference || null, p_prescription: i.rx?.id ? String(i.rx.id) : null,
+      p_patient: i.rx?.patient_id || patientId || null, p_visit: i.rx?.visit_id || visitId || null, p_prescriber: i.rx?.prescribed_by || null, p_name: name || null,
+    })
+    if (error) return `${i.inventoryItem.drug_name}: ${error.message}`
+  }
+  return ''
 }
 
 /** Post controlled items to the pharmacy register after dispensing. Returns problem strings. */
