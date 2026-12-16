@@ -3,6 +3,7 @@
 // Data: theatre_preference_cards / theatre_items (20261212000000_theatre_preference_cards.sql).
 import { useCallback, useEffect, useState } from 'react'
 import supabase from '../../supabase'
+import { fetchAll } from '../../utils/fetchAll'
 import { unpaidInvoiceFields } from '../../utils/payments/invoices'
 import { buildWorkflowInvoiceNote, createServiceLine, SERVICE_SOURCES, stringifyServiceLines } from '../../utils/workflowBilling'
 import { C, Chip, s } from '../ncd/ui'
@@ -20,7 +21,7 @@ export function useStock(hospitalId) {
   const [stock, setStock] = useState([])
   useEffect(() => {
     if (!hospitalId) return
-    void supabase.from('pharmacy_inventory').select('id, drug_name, quantity_in_stock, selling_price').eq('hospital_id', hospitalId).order('drug_name').limit(2000).then(({ data }) => setStock(data || []))
+    void fetchAll(() => supabase.from('pharmacy_inventory').select('id, drug_name, quantity_in_stock, selling_price').eq('hospital_id', hospitalId).order('drug_name').order('id')).then(({ data }) => setStock(data || []))
   }, [hospitalId])
   return stock
 }

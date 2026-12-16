@@ -55,6 +55,21 @@ export const ORDER_SET_LIBRARY = [
     instructions: 'Hourly glucose, 2–4-hourly potassium, strict intake–output. Look for and treat the trigger (infection, missed insulin).',
   },
   {
+    id: 'dka-child',
+    name: 'Diabetic ketoacidosis (child / under 18)',
+    condition: 'Diabetic ketoacidosis',
+    icd10: ['E10.1', 'E11.1'],
+    labs: [{ test_type: 'Random Blood Sugar', category: 'Biochemistry', priority: 'STAT' }, { test_type: 'Blood Gas (Venous/Arterial)', category: 'Biochemistry', priority: 'STAT' },
+      { test_type: 'Blood Ketones', category: 'Biochemistry', priority: 'STAT' }, { test_type: 'Urea & Electrolytes', category: 'Biochemistry', priority: 'STAT' },
+      { test_type: 'Urinalysis (Dipstick)', category: 'Urinalysis', priority: 'STAT' }, { test_type: 'Full Blood Count (FBC)', category: 'Haematology', priority: 'Urgent' }],
+    medications: [
+      { drug_name: 'Sodium chloride 0.9%', dosage: '10 mL/kg', frequency: 'Over 30–60 min, then deficit + maintenance over 24–48 h', duration: '', route: 'IV', notes: 'If shocked: 20 mL/kg as fast as possible and call a senior' },
+      { drug_name: 'Soluble (regular) insulin', dosage: '0.05–0.1 units/kg/hour', frequency: 'Continuous infusion', duration: 'Until ketones clear and pH normal', route: 'IV', notes: 'Start at least 1 hour after fluids. NO IV bolus. Add dextrose when glucose < 14 mmol/L; keep insulin running' },
+      { drug_name: 'Potassium chloride', dosage: '40 mmol per litre of fluid', frequency: 'Added to fluids', duration: '', route: 'IV', notes: 'Start once K < 5.5 and urine is passed. Never give as a push' },
+    ],
+    instructions: 'Hourly glucose, GCS and neuro checks; 2–4-hourly potassium and blood gas. Headache, falling GCS, slow pulse or rising BP = cerebral oedema: give mannitol 0.5–1 g/kg or 3% saline 2.5–5 mL/kg and call a senior. No bicarbonate routinely.',
+  },
+  {
     id: 'pre-eclampsia-severe',
     name: 'Severe pre-eclampsia / eclampsia',
     condition: 'Pre-eclampsia with severe features',

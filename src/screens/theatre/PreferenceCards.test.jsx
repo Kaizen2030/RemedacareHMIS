@@ -6,7 +6,7 @@ const { db } = vi.hoisted(() => ({ db: { tables: {}, writes: [] } }))
 vi.mock('../../supabase', () => {
   const from = (t) => {
     const q = {
-      select: () => q, eq: () => q, order: () => q, limit: () => q,
+      select: () => q, eq: () => q, order: () => q, limit: () => q, range: () => q,
       insert: (row) => { db.writes.push([t, 'insert', row]); const r = { error: null, data: { id: 'inv9', invoice_no: 'TH-1' } }; const p = Promise.resolve(r); p.select = () => ({ single: () => Promise.resolve(r) }); return p },
       update: (patch) => { db.writes.push([t, 'update', patch]); return { eq: () => Promise.resolve({ error: null }) } },
       then: (res, rej) => Promise.resolve({ data: db.tables[t] || [], error: null }).then(res, rej),

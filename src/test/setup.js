@@ -1,10 +1,10 @@
 import '@testing-library/jest-dom'
 import { vi } from 'vitest'
 
-if (!window.notifyFromLegacyAlert) {
+if (typeof window !== 'undefined' && !window.notifyFromLegacyAlert) {
   window.notifyFromLegacyAlert = vi.fn()
 }
 
-if (!window.alert) {
+if (typeof window !== 'undefined' && !window.alert) {
   window.alert = vi.fn()
 }

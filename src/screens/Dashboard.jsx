@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import SkeletonLoader from '../components/SkeletonLoader'
 import supabase from '../supabase'
+import { fetchAll } from '../utils/fetchAll'
 import { useHospital } from '../context'
 import { executeWithFallback } from '../utils/dbCompat'
 import { buildAmrInterventions, summarizeAmrInterventions } from '../utils/hospitalSignals'
@@ -362,9 +363,11 @@ export default function Dashboard() {
           .select('id', { count: 'exact', head: true })
           .eq('hospital_id', hospitalId)
           .eq('status', 'Approved'),
-        supabase
+        fetchAll(() => supabase
           .from('pharmacy_inventory')
-          .select('id, quantity_in_stock, reorder_level'),
+          .select('id, quantity_in_stock, reorder_level')
+          .eq('hospital_id', hospitalId)
+          .order('id')),
         supabase
           .from('invoices')
           .select('id', { count: 'exact', head: true })

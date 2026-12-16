@@ -16,6 +16,7 @@ import {
 } from 'recharts'
 import { HospitalContext } from '../context'
 import supabase from '../supabase'
+import { fetchAll as fetchAllRows } from '../utils/fetchAll'
 import { executeWithFallback } from '../utils/dbCompat'
 import { buildAmrInterventions, formatAntibioticLabel, getSusceptibilityEntries, summarizeAmrInterventions } from '../utils/hospitalSignals'
 import { executeMicrobiologyQuery } from '../utils/microbiologyResults'
@@ -664,7 +665,7 @@ export default function Reports() {
       supabase.from('prescriptions').select('*').eq('hospital_id', hid).gte('created_at', from).lte('created_at', to),
       supabase.from('insurance_claims').select('*').eq('hospital_id', hid).gte('created_at', from).lte('created_at', to),
       supabase.from('sha_claims').select('*').eq('hospital_id', hid).gte('created_at', from).lte('created_at', to),
-      supabase.from('pharmacy_inventory').select('*').eq('hospital_id', hid),
+      fetchAllRows(() => supabase.from('pharmacy_inventory').select('*').eq('hospital_id', hid).order('id')),
       supabase.from('drug_batches').select('*').eq('hospital_id', hid),
       executeWithFallback(
         () => supabase.from('drug_writeoffs').select('*').eq('hospital_id', hid).order('written_off_at', { ascending: false }),

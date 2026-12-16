@@ -3,7 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import supabase from '../../supabase'
 import { canPerformAction, resolveRole } from '../../access'
 import { useHospital } from '../../context'
-import { canonicalizePrescriptionDrug, findInventoryMatch } from '../../utils/pharmacy'
+import { canonicalizePrescriptionDrug, findInventoryMatch, getDrugAvailability, suggestDrugs } from '../../utils/pharmacy'
+import { fetchAll } from '../../utils/fetchAll'
 import { getLabTestsForCategory, LAB_TEST_CATEGORIES } from '../../utils/labCatalog'
 import { buildWorkflowInvoiceNote, createServiceLine, SERVICE_SOURCES, stringifyServiceLines } from '../../utils/workflowBilling'
 import DepartmentBeds from './DepartmentBeds'
@@ -1076,8 +1077,8 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
   useEffect(() => {
     if (!hospitalId || !visit) return
     // Fetch inventory
-    supabase.from('pharmacy_inventory').select('id,drug_name,generic_name,strength,quantity_in_stock')
-      .eq('hospital_id', hospitalId).eq('is_active', true).order('drug_name')
+    fetchAll(() => supabase.from('pharmacy_inventory').select('id,drug_name,generic_name,strength,quantity_in_stock')
+      .eq('hospital_id', hospitalId).eq('is_active', true).order('drug_name').order('id'))
       .then(({ data }) => setInventory(data || []))
     // Fetch vitals
     supabase.from('vitals').select('*').eq('visit_id', visit.id)
@@ -1104,10 +1105,11 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
     setRxList(prev => {
       const next = [...prev]
       const row = { ...(next[i] || {}) }
+      const previousName = row.drug_name
       row[key] = val
       if (key === 'drug_name') {
         const match = findInventoryMatch(val, inventory)
-        if (!row.dosage && match?.strength) row.dosage = match.strength
+        if (!row.dosage || row.dosage === findInventoryMatch(previousName, inventory)?.strength) row.dosage = match?.strength || ''
       }
       next[i] = row
       return next
@@ -1115,13 +1117,7 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
   }
 
   function stockInfo(name, qty) {
-    const match = findInventoryMatch(name, inventory)
-    const needed = Number(qty || 1)
-    if (!match) return { label: 'No inventory match', color: '#B91C1C' }
-    const bal = Number(match.quantity_in_stock || 0)
-    if (bal <= 0) return { label: 'Out of stock', color: '#B91C1C' }
-    if (bal < needed) return { label: `Low stock — ${bal} available`, color: '#C2410C' }
-    return { label: `In stock — ${bal} available`, color: '#16A34A' }
+    return getDrugAvailability(name, qty, inventory)
   }
 
   function interpColor(interp) {
@@ -1666,7 +1662,7 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
                             <label style={lbl}>Drug Name</label>
                             <input list={`dept-rx-${i}`} style={inp} placeholder="e.g. Atenolol 50mg" value={rx.drug_name} onChange={e => updateRx(i, 'drug_name', e.target.value)} />
                             <datalist id={`dept-rx-${i}`}>
-                              {inventory.slice(0, 250).map(item => <option key={item.id} value={item.drug_name}>{item.generic_name || ''}</option>)}
+                              {suggestDrugs(rx.drug_name, inventory).map(({ item }) => <option key={item.id} value={item.drug_name}>{[item.generic_name, item.strength].filter(Boolean).join(' ')}</option>)}
                             </datalist>
                             {rx.drug_name && <div style={{ fontSize: 11, marginTop: 4, color: stockInfo(rx.drug_name, rx.quantity).color }}>{stockInfo(rx.drug_name, rx.quantity).label}</div>}
                           </div>

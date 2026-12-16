@@ -13,7 +13,8 @@ export const LAB_TEST_CATEGORIES = [
 
 export const LAB_COMMON_TESTS = {
   Haematology: ['Full Blood Count (FBC)', 'Haemoglobin', 'ESR', 'Blood Smear', 'Platelet Count', 'Prothrombin Time (PT)', 'APTT', 'Blood Group & Cross Match'],
-  Biochemistry: ['Fasting Blood Sugar', 'Random Blood Sugar', 'HbA1c', 'Urea & Electrolytes', 'Creatinine', 'Liver Function Tests (LFTs)', 'Lipid Profile', 'Uric Acid', 'Thyroid Function (TSH/T4)', 'PSA'],
+  Biochemistry: ['Fasting Blood Sugar', 'Random Blood Sugar', 'HbA1c', 'Urea & Electrolytes', 'Creatinine', 'Liver Function Tests (LFTs)', 'Lipid Profile', 'Uric Acid', 'Thyroid Function (TSH/T4)', 'PSA',
+    'Blood Gas (Venous/Arterial)', 'Blood Ketones', 'Serum Osmolality', 'Oral Glucose Tolerance Test (OGTT)', 'Vitamin B12', 'Serum Calcium', 'Morning Cortisol', 'Lithium Level', 'Carbamazepine Level'],
   Microbiology: [
     'Bacterial Culture & Sensitivity (C&S)',
     'Blood Culture & Sensitivity',
@@ -32,7 +33,7 @@ export const LAB_COMMON_TESTS = {
     'HVS Culture',
   ],
   Immunology: ['HIV Rapid Test', 'HIV ELISA', 'CD4 Count', 'Viral Load', 'ANA', 'Rheumatoid Factor', 'CRP', 'Widal Test'],
-  Urinalysis: ['Urinalysis (Dipstick)', 'Urine Microscopy', 'Urine Protein:Creatinine Ratio', '24hr Urine Protein'],
+  Urinalysis: ['Urinalysis (Dipstick)', 'Urine Microscopy', 'Urine Protein:Creatinine Ratio', '24hr Urine Protein', 'Urine Albumin:Creatinine Ratio (UACR)', 'Urine Osmolality', 'Urine Sodium'],
   Parasitology: ['Malaria RDT', 'Malaria Smear (Thick & Thin)', 'Stool O&P', 'Typhoid Test (Widal)', 'Brucella Test'],
   Serology: ['Hepatitis B (HBsAg)', 'Hepatitis C', 'VDRL/RPR (Syphilis)', 'Toxoplasmosis IgG/IgM', 'CMV IgG/IgM'],
   Histology: ['Biopsy - Tissue', 'FNAC', 'PAP Smear', 'Bone Marrow Biopsy'],

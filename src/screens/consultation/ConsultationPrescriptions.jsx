@@ -1,15 +1,5 @@
-import { findInventoryMatch } from '../../utils/pharmacy'
+import { findInventoryMatch, getDrugAvailability, suggestDrugs } from '../../utils/pharmacy'
 import CdsAlertList from '../../components/CdsAlertList'
-
-function getDrugAvailability(drugName, quantity, inventory) {
-  const match = findInventoryMatch(drugName, inventory)
-  const needed = Number(quantity || 1)
-  if (!match) return { label: 'No matching inventory found', color: '#B91C1C' }
-  const balance = Number(match.quantity_in_stock || 0)
-  if (balance <= 0) return { label: 'Out of stock', color: '#B91C1C' }
-  if (balance < needed) return { label: `Low stock — ${balance} available`, color: '#C2410C' }
-  return { label: `In stock — ${balance} available`, color: '#16A34A' }
-}
 
 export default function ConsultationPrescriptions({
   showRx,
@@ -52,7 +42,10 @@ export default function ConsultationPrescriptions({
               : 'No active pharmacy inventory is loaded for this hospital yet. Prescriptions can still be sent, but release and receipt creation will stay blocked until stock is added in Drug Inventory.'}
           </div>
 
-          {rxList.map((rx, index) => (
+          {rxList.map((rx, index) => {
+            const stockName = findInventoryMatch(rx.drug_name, inventory)?.drug_name
+            const availability = getDrugAvailability(rx.drug_name, rx.quantity, inventory)
+            return (
             <div key={index} style={styles.rxRow}>
               <div style={styles.formGrid2}>
                 <div style={styles.formGroup}>
@@ -65,20 +58,20 @@ export default function ConsultationPrescriptions({
                     onChange={e => updateRxField(index, 'drug_name', e.target.value)}
                   />
                   <datalist id={`rx-drug-options-${index}`}>
-                    {inventory.slice(0, 250).map(item => (
+                    {suggestDrugs(rx.drug_name, inventory).map(({ item, stock }) => (
                       <option key={item.id} value={item.drug_name}>
-                        {item.generic_name ? `${item.generic_name} - ${item.quantity_in_stock || 0} in stock` : `${item.quantity_in_stock || 0} in stock`}
+                        {`${[item.generic_name, item.strength].filter(Boolean).join(' ')} - ${stock} in stock`.replace(/^ - /, '')}
                       </option>
                     ))}
                   </datalist>
                   {rx.drug_name && (
                     <>
-                      <div style={{ marginTop: 6, fontSize: 12, color: getDrugAvailability(rx.drug_name, rx.quantity, inventory).color }}>
-                        {getDrugAvailability(rx.drug_name, rx.quantity, inventory).label}
+                      <div style={{ marginTop: 6, fontSize: 12, color: availability.color }}>
+                        {availability.label}
                       </div>
-                      {findInventoryMatch(rx.drug_name, inventory)?.drug_name && findInventoryMatch(rx.drug_name, inventory)?.drug_name !== rx.drug_name && (
+                      {stockName && stockName !== rx.drug_name && (
                         <div style={{ marginTop: 4, fontSize: 11, color: '#475569' }}>
-                          Will save as inventory item: {findInventoryMatch(rx.drug_name, inventory)?.drug_name}
+                          Will save as inventory item: {stockName}
                         </div>
                       )}
                     </>
@@ -148,7 +141,7 @@ export default function ConsultationPrescriptions({
                 onReasonChange={onCdsReasonChange ? (text) => onCdsReasonChange(index, text) : null}
               />
             </div>
-          ))}
+          )})}
 
           <button
             style={styles.addRowBtn}

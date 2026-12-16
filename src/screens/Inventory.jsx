@@ -4,7 +4,10 @@ import { useHospital } from '../context';
 import { matchesDrugSearch } from '../utils/pharmacy';
 import { broadcastWorkflowChanged } from '../utils/workflowEvents';
 import { colors as C, typography } from '../theme';
-import { notifyError, notifyWarning } from '../notifications'
+import { notifyError, notifySuccess, notifyWarning } from '../notifications'
+import PaginationBar from '../components/PaginationBar'
+import { usePaged } from '../utils/fetchAll'
+import { planImport, readInventoryFile, toCsv } from '../utils/inventoryImport'
 
 const css = {
  page: { minHeight:'100vh', background:C.bg, fontFamily:typography.fontFamily, fontSize:'13px', color:C.text },
@@ -397,6 +400,37 @@ function DrugModal({ drug, onClose, onSave }) {
  );
 }
 
+// Shows what the file will do before anything is saved.
+function ImportModal({ file, inventory, busy, onClose, onImport }) {
+ const [stockMode, setStockMode] = useState('keep');
+ const plan = planImport(file.items, inventory, stockMode);
+ const skipped = [...file.skipped, ...plan.repeated.map(n => `${n} is listed twice`)];
+ return (
+ <div style={css.overlay}>
+ <div role="dialog" aria-label="Import drugs" style={{...css.modal,width:'460px'}}>
+ <div style={css.modalH}>Import drugs</div>
+ <div style={{fontSize:'13px',color:C.sub,marginBottom:'12px',overflowWrap:'anywhere'}}>{file.name}</div>
+ <div style={{display:'grid',gridTemplateColumns:'repeat(3, minmax(0, 1fr))',gap:'8px',marginBottom:'14px'}}>
+ {[['New',plan.inserts.length],['Update',plan.updates.length],['Skipped',skipped.length]].map(([l,n]) => <div key={l} style={{...css.stat,padding:'10px 12px'}}><div style={css.statLbl}>{l}</div><div style={css.statVal}>{n}</div></div>)}
+ </div>
+ {plan.updates.length > 0 && <>
+ <label style={css.lbl} htmlFor="import-stock-mode">Stock of drugs you already have</label>
+ <select id="import-stock-mode" style={css.input} value={stockMode} onChange={e=>setStockMode(e.target.value)}>
+ <option value="keep">Keep my stock, update prices</option>
+ <option value="add">Add the file's stock (new delivery)</option>
+ <option value="replace">Replace with the file's stock (stock take)</option>
+ </select>
+ </>}
+ {skipped.length > 0 && <div style={{maxHeight:110,overflowY:'auto',fontSize:'12px',color:C.sub,marginBottom:'12px'}}>{skipped.slice(0, 50).map((t, i) => <div key={i}>{t}</div>)}{skipped.length > 50 && <div>and {skipped.length - 50} more</div>}</div>}
+ <div style={{display:'flex',gap:'8px'}}>
+ <button style={{...css.btn,...css.btnGhost,flex:1,padding:'10px'}} onClick={onClose} disabled={busy}>Cancel</button>
+ <button style={{...css.btn,...css.btnPri,flex:2,padding:'10px'}} onClick={() => onImport(stockMode, skipped.length)} disabled={busy || !(plan.inserts.length + plan.updates.length)}>{busy ? 'Importing...' : 'Import'}</button>
+ </div>
+ </div>
+ </div>
+ );
+}
+
 export default function DrugInventory() {
  const { hospitalId, userRole } = useHospital();
  const isAdmin = ['Admin','admin'].includes(userRole || '')
@@ -412,6 +446,8 @@ export default function DrugInventory() {
  const [editDrug, setEditDrug] = useState(null);
  const [loading, setLoading] = useState(false);
  const [seeding, setSeeding] = useState(false);
+ const [importFile, setImportFile] = useState(null);
+ const [importing, setImporting] = useState(false);
 
  useEffect(() => {
  if (!hospitalId) return;
@@ -437,7 +473,7 @@ export default function DrugInventory() {
 
  // Every active drug of this hospital, read 1,000 at a time (the server's page limit); the screen filters them.
  const loadInventory = async () => {
- if (!hospitalId) return;
+ if (!hospitalId) return null;
  const rows = [];
  for (let from = 0; ; from += 1000) {
   const { data, error } = await supabase
@@ -446,13 +482,15 @@ export default function DrugInventory() {
   .eq('hospital_id', hospitalId) // ✅ scoped to this hospital only
   .eq('is_active', true)
   .order('drug_name')
+  .order('id')
   .range(from, from + 999);
-  if (error) return;
+  if (error) return null;
   rows.push(...(data || []));
   if (!data || data.length < 1000) break;
  }
  setInventory(rows);
  setInventoryTotal(rows.length);
+ return rows;
  };
 
  const loadRecentSales = async () => {
@@ -546,6 +584,7 @@ export default function DrugInventory() {
   || (statusFilter === 'cold_chain' && item.requires_cold_chain);
  return matchSearch && matchCat && matchStatus;
  });
+ const page = usePaged(filtered, INVENTORY_PAGE_SIZE, `${search}|${category}|${statusFilter}`);
 
  const recentReceipts = Object.values(recentSales.reduce((acc, row) => {
  const key = row.receipt_number || row.id
@@ -648,22 +687,70 @@ export default function DrugInventory() {
  broadcastWorkflowChanged({ source: 'inventory-remove', id })
  };
 
+ // ── Import drugs (CSV or Excel, same columns as Export CSV) ──
+ const pickImportFile = async event => {
+ const file = event.target.files?.[0];
+ event.target.value = '';
+ if (!file || !isAdmin) return;
+ try {
+ const parsed = await readInventoryFile(file);
+ if (!parsed.items.length) { notifyWarning('No drugs with prices were found in that file.'); return; }
+ setImportFile({ name: file.name, ...parsed });
+ } catch (err) { notifyError('Import failed: ' + (err.message || 'could not read the file')); }
+ };
+
+ const runImport = async (stockMode, skippedCount) => {
+ if (!isAdmin || importing) return;
+ setImporting(true);
+ try {
+ // Read the shelf again first: stock may have been dispensed while the preview was open.
+ const current = await loadInventory();
+ if (!current) { notifyError('Could not read the inventory. Nothing was imported.'); return; }
+ const { inserts, updates } = planImport(importFile.items, current, stockMode);
+ let done = 0;
+ const failed = [];
+ const table = () => supabase.from('pharmacy_inventory');
+ for (let i = 0; i < inserts.length; i += 200) {
+ const chunk = inserts.slice(i, i + 200).map(r => ({ hospital_id: hospitalId, ...r }));
+ const { error } = await table().insert(chunk);
+ if (!error) { done += chunk.length; continue; }
+ // Bad data in one line (codes 22/23) must not lose the other 199; anything else fails the whole group.
+ if (!/^2[23]/.test(error.code || '')) { failed.push(...chunk.map(() => error.message)); continue; }
+ for (const row of chunk) {
+ const one = await table().insert(row);
+ if (one.error) failed.push(`${row.drug_name}: ${one.error.message}`); else done += 1;
+ }
+ }
+ for (let i = 0; i < updates.length; i += 10) {
+ const results = await Promise.all(updates.slice(i, i + 10).map(u => table().update(u.fields).eq('id', u.id).eq('hospital_id', hospitalId)));
+ results.forEach(({ error }, n) => { if (error) failed.push(`${updates[i + n].fields.drug_name}: ${error.message}`); else done += 1; });
+ }
+ setImportFile(null);
+ await loadInventory();
+ broadcastWorkflowChanged({ source: 'inventory-import', count: done });
+ const extra = skippedCount ? ` ${skippedCount} skipped.` : '';
+ if (failed.length) notifyError(`${done} drugs imported, ${failed.length} failed. ${failed[0]}`);
+ else notifySuccess(`${done} drugs imported.${extra}`);
+ } finally { setImporting(false); }
+ };
+
  // ── Export CSV ──
  const exportCSV = () => {
- const headers = ['Drug Name','Generic','Category','Form','Strength','Whole Packs','Loose Pieces','Pack Size','Total Pieces','Whole-Pack Price','Piece Price','Whole-Pack Cost','Gross Margin','Reorder Level','Supplier','Location','Status','Photo'];
+ const headers = ['Drug Name','Generic','Category','Form','Strength','Whole Packs','Loose Pieces','Pack Size','Total Pieces','Whole-Pack Price','Piece Price','Whole-Pack Cost','Gross Margin','Reorder Level','Supplier','Location','Controlled','Cold Chain','Item Code','Status','Photo'];
  const rows = inventory.map(i => [
  i.drug_name, i.generic_name||'', i.category||'', i.dosage_form||'', i.strength||'',
  getStockWholes(i), getStockPieces(i), getPackSize(i), i.quantity_in_stock,
  i.price_kes ?? Number(i.selling_price || 0) * getPackSize(i), i.piece_price_kes ?? i.selling_price,
  i.cost_price_kes ?? Number(i.unit_cost || 0) * getPackSize(i),
  i.cost_price_kes != null ? `${(((Number(i.price_kes || 0) - Number(i.cost_price_kes || 0)) / Math.max(Number(i.price_kes || 0), 1)) * 100).toFixed(1)}%` : '',
- i.reorder_level||10, i.supplier||'', i.location||'', getStatus(i).label, i.image_url||''
+ i.reorder_level||10, i.supplier||'', i.location||'', i.controlled_drug ? 'Yes' : 'No', i.requires_cold_chain ? 'Yes' : 'No', i.item_code||'', getStatus(i).label, i.image_url||''
  ]);
- const csv = [headers, ...rows].map(r => r.join(',')).join('\n');
  const a = document.createElement('a');
- a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+ const url = URL.createObjectURL(new Blob([toCsv([headers, ...rows])], { type: 'text/csv;charset=utf-8' }));
+ a.href = url;
  a.download = `drug_inventory_${new Date().toISOString().slice(0,10)}.csv`;
  a.click();
+ setTimeout(() => URL.revokeObjectURL(url), 10000);
  };
 
  return (
@@ -677,6 +764,7 @@ export default function DrugInventory() {
  </div>
  <div style={{display:'flex',gap:'8px',flexWrap:'wrap'}}>
  <button style={{...css.btn,...css.btnGhost}} onClick={exportCSV} disabled={!isAdmin} title={!isAdmin ? 'Admin only' : ''}> Export CSV</button>
+ <label style={{...css.btn,...css.btnGhost,position:'relative',display:'inline-flex',alignItems:'center',cursor:isAdmin && !importing ? 'pointer' : 'not-allowed',opacity:isAdmin ? 1 : 0.5}} title={!isAdmin ? 'Admin only' : 'CSV or Excel, same columns as Export CSV'}>Import CSV / Excel<input type="file" accept=".csv,.xlsx" onChange={pickImportFile} disabled={!isAdmin || importing} style={{position:'absolute',width:1,height:1,opacity:0}} /></label>
  <button style={{...css.btn,...css.btnGhost}} onClick={seedPharmacyInventory} disabled={!isAdmin || seeding} title={!isAdmin ? 'Admin only' : ''}>{seeding ? 'Seeding...' : '+ Seed 120 Drugs'}</button>
  <button style={{...css.btn,...css.btnPri}} onClick={()=>{setEditDrug(null);setShowModal(true);}}>+ Add Drug</button>
  </div>
@@ -735,7 +823,7 @@ export default function DrugInventory() {
  {filtered.length===0 && (
  <tr><td colSpan={14} style={{...css.td,textAlign:'center',color:C.muted,padding:'40px'}}>No drugs found</td></tr>
  )}
- {filtered.map(item => {
+ {page.items.map(item => {
  const status = getStatus(item);
  return (
  <tr key={item.id}
@@ -787,6 +875,7 @@ export default function DrugInventory() {
  </tbody>
  </table>
  </div>
+ {filtered.length > 25 && <div style={{padding:'0 14px 12px'}}><PaginationBar {...page.bar} /></div>}
  </div>
 
  <div style={{...css.card, marginTop:'16px'}}>
@@ -850,6 +939,8 @@ export default function DrugInventory() {
  </div>
 
  </div>
+
+ {importFile && <ImportModal file={importFile} inventory={inventory} busy={importing} onClose={() => setImportFile(null)} onImport={runImport} />}
 
  {showModal && (
  <DrugModal

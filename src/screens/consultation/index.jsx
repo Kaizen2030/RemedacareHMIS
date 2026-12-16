@@ -3,6 +3,7 @@ import { canPerformAction, resolveRole } from '../../access'
 import supabase from '../../supabase'
 import { useHospital } from '../../context'
 import { canonicalizePrescriptionDrug, findInventoryMatch } from '../../utils/pharmacy'
+import { fetchAll } from '../../utils/fetchAll'
 import PatientWorkflowCard from '../../components/PatientWorkflowCard'
 import { executeWithFallback } from '../../utils/dbCompat'
 import { buildAmrInterventions } from '../../utils/hospitalSignals'
@@ -317,12 +318,14 @@ const canAcknowledgeDangerAlerts = canPerformAction(userRole, 'override_cds_aler
  setRxList(prev => {
   const next = [...prev]
   const row = { ...(next[index] || {}) }
+  const previousName = row.drug_name
   row[key] = value
 
   if (key === 'drug_name') {
     const match = findInventoryMatch(value, inventory)
     row.inventory_match_name = match?.drug_name || ''
-    if (!row.dosage && match?.strength) row.dosage = match.strength
+    // The dose filled in from the drug changes with the drug; a dose the doctor typed stays.
+    if (!row.dosage || row.dosage === findInventoryMatch(previousName, inventory)?.strength) row.dosage = match?.strength || ''
     row.aware_classification = getAwareClassification(value) || ''
     if (!String(row.patient_instructions || '').trim()) {
       row.patient_instructions = buildBilingualInstruction(row)
@@ -394,16 +397,6 @@ const handleRemovePrescriptionRow = index => {
   )))
  }
 
- const getDrugAvailability = (name, qty) => {
-  const match = findInventoryMatch(name)
-  const needed = Number(qty || 1)
-  if (!match) return { label: 'No matching inventory found', color: '#B91C1C' }
-  const balance = Number(match.quantity_in_stock || 0)
-  if (balance <= 0) return { label: 'Out of stock', color: '#B91C1C' }
-  if (balance < needed) return { label: `Low stock — ${balance} available`, color: '#C2410C' }
-  return { label: `In stock — ${balance} available`, color: '#16A34A' }
- }
-
  useEffect(() => {
   if (!hospitalId) { setQueueLoading(false); return }
   fetchVisits()
@@ -412,12 +405,13 @@ const handleRemovePrescriptionRow = index => {
  useEffect(() => {
   if (!hospitalId) return
   const fetchInventory = async () => {
-   const { data } = await supabase
+   const { data } = await fetchAll(() => supabase
     .from('pharmacy_inventory')
     .select('id, drug_name, generic_name, strength, quantity_in_stock, is_active')
     .eq('hospital_id', hospitalId)
     .eq('is_active', true)
     .order('drug_name')
+    .order('id'))
    setInventory(data || [])
   }
   fetchInventory()

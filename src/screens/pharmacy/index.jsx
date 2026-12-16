@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { canPerformAction } from '../../access'
 import supabase from '../../supabase'
+import { fetchAll } from '../../utils/fetchAll'
 import { useHospital } from '../../context'
 import useStaff from '../../hooks/useStaff'
-import { findInventoryMatch as matchInventoryDrug, matchesDrugSearch, normalizeDrugText } from '../../utils/pharmacy'
+import { resolveDrug, matchesDrugSearch, normalizeDrugText } from '../../utils/pharmacy'
 import { validatePrescriptionPpb } from '../../utils/ppbCatalogue'
 import PatientWorkflowCard from '../../components/PatientWorkflowCard'
 import { executeWithFallback, omitKeys } from '../../utils/dbCompat'
@@ -1333,8 +1334,8 @@ export default function Pharmacy() {
       const [rxResult, stockResult, batchResult, ledgerResult, invoiceResult, purchaseOrdersResult] = await Promise.all([
         supabase.from('prescriptions').select('*').eq('hospital_id', hospitalId).in('status', ['Pending', 'Approved', 'Released', 'Rejected']).order('created_at', { ascending: false }),
         executeWithFallback(
-          () => supabase.from('pharmacy_inventory').select('id, drug_name, generic_name, category, dosage_form, strength, quantity_in_stock, reorder_level, selling_price, unit_cost, expiry_date, supplier, location').eq('hospital_id', hospitalId).order('drug_name'),
-          async () => supabase.from('pharmacy_inventory').select('*').eq('hospital_id', hospitalId).order('drug_name'),
+          () => fetchAll(() => supabase.from('pharmacy_inventory').select('id, drug_name, generic_name, category, dosage_form, strength, quantity_in_stock, reorder_level, selling_price, unit_cost, expiry_date, supplier, location').eq('hospital_id', hospitalId).order('drug_name').order('id')),
+          async () => fetchAll(() => supabase.from('pharmacy_inventory').select('*').eq('hospital_id', hospitalId).order('drug_name').order('id')),
         ),
         executeWithFallback(
           () => supabase.from('drug_batches').select('id, drug_name, batch_number, quantity_remaining, expiry_date, supplier, status, created_at').eq('hospital_id', hospitalId).order('expiry_date', { ascending: true }),
@@ -1496,24 +1497,14 @@ export default function Pharmacy() {
     }
   }, [hospitalId])
 
-  function findInventoryMatch(drugName) {
-    const normalized = normalizeDrugText(drugName)
-    if (!normalized) return null
-
-    const exact = inventory.find(item => normalizeDrugText(item.drug_name) === normalized)
-    if (exact) return exact
-
-    return matchInventoryDrug(drugName, inventory)
-  }
-
   function getRxMeta(rx) {
     const quantity = Math.max(1, Number(rx.quantity || 1))
-    const stockItem = findInventoryMatch(rx.drug_name)
+    const { item: stockItem, unclear } = resolveDrug(rx.drug_name, inventory)
     const unitPrice = Number(stockItem?.selling_price || 0)
     const lineTotal = unitPrice * quantity
     const stockLeft = Number(stockItem?.quantity_in_stock || 0)
-    let stockLabel = 'No stock match'
-    let stockColor = 'red'
+    let stockLabel = unclear ? 'Choose strength' : 'No stock match'
+    let stockColor = unclear ? 'yellow' : 'red'
 
     if (stockItem) {
       if (stockLeft >= quantity) {

@@ -3,6 +3,7 @@
 // first-expiry-first-out. Data and rules: 20261208000000_pharmacy_controls.sql (mirrored in utils/pharmacyControls.js).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import supabase from '../supabase'
+import { fetchAll } from '../utils/fetchAll'
 import { useHospital } from '../context'
 import PatientSearch from '../components/PatientSearch'
 import { C, Chip, s } from './ncd/ui'
@@ -32,7 +33,7 @@ export default function PharmacyControls() {
     if (!hospitalId) return
     void (async () => {
       const [m, w, u, p] = await Promise.all([
-        supabase.from('pharmacy_inventory').select('id, drug_name, controlled_drug, quantity_in_stock').eq('hospital_id', hospitalId).order('drug_name'),
+        fetchAll(() => supabase.from('pharmacy_inventory').select('id, drug_name, controlled_drug, quantity_in_stock').eq('hospital_id', hospitalId).order('drug_name').order('id')),
         supabase.from('wards').select('name').eq('hospital_id', hospitalId).order('name'),
         supabase.auth.getUser(),
         supabase.rpc('pharm_is_staff', { p_hospital: hospitalId }),
