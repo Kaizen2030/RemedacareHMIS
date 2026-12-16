@@ -112,9 +112,86 @@ export function stockFields(pieces, packSize) {
   return { quantity_in_stock: pieces, stock_wholes: Math.floor(pieces / packSize), stock_pieces: Number((pieces % packSize).toFixed(3)) }
 }
 
+/** Pack and photo columns that an older database may not have. Stock, price and cost per piece are always saved. */
+const OPTIONAL_COLUMNS = ['pack_size', 'stock_wholes', 'stock_pieces', 'price_kes', 'piece_price_kes', 'cost_price_kes', 'image_url', 'image_source']
+
+/** Which optional columns this database lacks. Reads no rows. */
+export async function missingInventoryColumns(supabase) {
+  const missing = []
+  while (missing.length < OPTIONAL_COLUMNS.length) {
+    const left = OPTIONAL_COLUMNS.filter((c) => !missing.includes(c))
+    const { error } = await supabase.from('pharmacy_inventory').select(left.join(',')).limit(0)
+    const gone = error && left.find((c) => new RegExp(`\\b${c}\\b`).test(error.message || ''))
+    if (!gone) break
+    missing.push(gone)
+  }
+  return missing
+}
+
+export const withoutColumns = (row, missing) => Object.fromEntries(Object.entries(row).filter(([k]) => !missing.includes(k)))
+
+const STOCK = ['quantity_in_stock', 'stock_wholes', 'stock_pieces']
+
+/**
+ * Adds new drugs, 200 at a time -> { done, failed: [message] }. One bad line never loses the others.
+ * The database logs opening stock against the drug; some versions do so before the drug exists and refuse it (23503).
+ * Those drugs are saved with no stock, then given their stock.
+ */
+export async function insertDrugs(supabase, rows) {
+  const table = () => supabase.from('pharmacy_inventory')
+  const failed = []
+  let done = 0
+  let stockAfter = false
+  const add = async (list) => {
+    if (!stockAfter) {
+      const { error } = await table().insert(list)
+      if (!error) { done += list.length; return null }
+      if (error.code !== '23503') return error
+      stockAfter = true
+    }
+    const withId = list.map((r) => ({ ...r, id: crypto.randomUUID() }))
+    const { error } = await table().insert(withId.map((r) => ({ ...r, ...Object.fromEntries(STOCK.filter((k) => k in r).map((k) => [k, 0])) })))
+    if (error) return error
+    for (let i = 0; i < withId.length; i += 10) {
+      await Promise.all(withId.slice(i, i + 10).map(async (r) => {
+        if (!(r.quantity_in_stock > 0)) { done += 1; return }
+        const res = await table().update(Object.fromEntries(STOCK.filter((k) => k in r).map((k) => [k, r[k]]))).eq('id', r.id).eq('hospital_id', r.hospital_id)
+        if (res.error) failed.push(`${r.drug_name} was added with no stock: ${res.error.message}`); else done += 1
+      }))
+    }
+    return null
+  }
+  for (let i = 0; i < rows.length; i += 200) {
+    const chunk = rows.slice(i, i + 200)
+    const error = await add(chunk)
+    if (!error) continue
+    if (chunk.length === 1 || !/^2[23]/.test(error.code || '')) { failed.push(...chunk.map(() => error.message)); continue }
+    for (const row of chunk) {
+      const one = await add([row])
+      if (one) failed.push(`${row.drug_name}: ${one.message}`)
+    }
+  }
+  return { done, failed }
+}
+
+/** Without a pack size column, pack sizes of one drug are one item: pieces added up, priced from the smallest pack. */
+export function mergePacks(items) {
+  const byDrug = new Map()
+  for (const item of items) {
+    const key = inventoryKey({ ...item, pack_size: 1 })
+    const old = byDrug.get(key)
+    if (!old) { byDrug.set(key, item); continue }
+    const pieces = old.pieces == null && item.pieces == null ? {} : { pieces: (old.pieces || 0) + (item.pieces || 0) }
+    byDrug.set(key, { ...(item.pack_size < old.pack_size ? item : old), ...pieces })
+  }
+  return [...byDrug.values()]
+}
+
 /** Splits items into new drugs and updates. stockMode (for drugs already on the shelf): keep | add | replace. */
 export function planImport(items, inventory, stockMode = 'keep') {
-  const existing = new Map(inventory.map((i) => [inventoryKey(i), i]))
+  // A drug saved before pack sizes were stored matches any pack of the same name and strength, once.
+  const existing = new Map(inventory.filter((i) => i.pack_size != null).map((i) => [inventoryKey(i), i]))
+  const packless = new Map(inventory.filter((i) => i.pack_size == null).map((i) => [inventoryKey({ ...i, pack_size: 1 }), i]))
   const seen = new Set()
   const inserts = []
   const updates = []
@@ -123,7 +200,9 @@ export function planImport(items, inventory, stockMode = 'keep') {
     const key = inventoryKey(item)
     if (seen.has(key)) { repeated.push(item.drug_name); continue }
     seen.add(key)
-    const old = existing.get(key)
+    const anyPack = inventoryKey({ ...item, pack_size: 1 })
+    const old = existing.get(key) || packless.get(anyPack)
+    if (old && !existing.has(key)) packless.delete(anyPack)
     if (!old) {
       inserts.push({ generic_name: null, category: null, dosage_form: null, strength: null, supplier: null, location: null, item_code: null,
         cost_price_kes: null, unit_cost: 0, reorder_level: 10, minimum_stock_level: 10, controlled_drug: false, requires_cold_chain: false,

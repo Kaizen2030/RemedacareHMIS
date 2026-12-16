@@ -7,7 +7,7 @@ import { colors as C, typography } from '../theme';
 import { notifyError, notifySuccess, notifyWarning } from '../notifications'
 import PaginationBar from '../components/PaginationBar'
 import { usePaged } from '../utils/fetchAll'
-import { planImport, readInventoryFile, toCsv } from '../utils/inventoryImport'
+import { insertDrugs, mergePacks, missingInventoryColumns, withoutColumns, planImport, readInventoryFile, toCsv } from '../utils/inventoryImport'
 
 const css = {
  page: { minHeight:'100vh', background:C.bg, fontFamily:typography.fontFamily, fontSize:'13px', color:C.text },
@@ -401,7 +401,7 @@ function DrugModal({ drug, onClose, onSave }) {
 }
 
 // Shows what the file will do before anything is saved.
-function ImportModal({ file, inventory, busy, onClose, onImport }) {
+function ImportModal({ file, perPiece, inventory, busy, onClose, onImport }) {
  const [stockMode, setStockMode] = useState('keep');
  const plan = planImport(file.items, inventory, stockMode);
  const skipped = [...file.skipped, ...plan.repeated.map(n => `${n} is listed twice`)];
@@ -413,6 +413,7 @@ function ImportModal({ file, inventory, busy, onClose, onImport }) {
  <div style={{display:'grid',gridTemplateColumns:'repeat(3, minmax(0, 1fr))',gap:'8px',marginBottom:'14px'}}>
  {[['New',plan.inserts.length],['Update',plan.updates.length],['Skipped',skipped.length]].map(([l,n]) => <div key={l} style={{...css.stat,padding:'10px 12px'}}><div style={css.statLbl}>{l}</div><div style={css.statVal}>{n}</div></div>)}
  </div>
+ {perPiece && <div style={{fontSize:'12px',color:C.sub,marginBottom:'12px'}}>Stock and prices are saved per piece. Pack sizes of the same drug are added together.</div>}
  {plan.updates.length > 0 && <>
  <label style={css.lbl} htmlFor="import-stock-mode">Stock of drugs you already have</label>
  <select id="import-stock-mode" style={css.input} value={stockMode} onChange={e=>setStockMode(e.target.value)}>
@@ -552,10 +553,12 @@ export default function DrugInventory() {
  return;
  }
  setSeeding(true);
- const { error } = await supabase.from('pharmacy_inventory').insert(payload);
+ const missing = await missingInventoryColumns(supabase);
+ const { failed } = await insertDrugs(supabase, payload.map(r => withoutColumns(r, missing)));
  setSeeding(false);
- if (error) {
- notifyError('Error seeding pharmacy inventory: ' + error.message);
+ if (failed.length) {
+ loadInventory();
+ notifyError('Error seeding pharmacy inventory: ' + failed[0]);
  return;
  }
  loadInventory();
@@ -658,9 +661,10 @@ export default function DrugInventory() {
  is_active: true,
  };
 
+ const row = withoutColumns(payload, await missingInventoryColumns(supabase));
  const { error } = id
- ? await supabase.from('pharmacy_inventory').update(payload).eq('id', id).eq('hospital_id', hospitalId)
- : await supabase.from('pharmacy_inventory').insert(payload);
+ ? await supabase.from('pharmacy_inventory').update(row).eq('id', id).eq('hospital_id', hospitalId)
+ : await insertDrugs(supabase, [row]).then(({ failed }) => ({ error: failed.length ? { message: failed[0] } : null }));
 
  if (error) { notifyError('Error: ' + error.message); }
  else {
@@ -695,7 +699,9 @@ export default function DrugInventory() {
  try {
  const parsed = await readInventoryFile(file);
  if (!parsed.items.length) { notifyWarning('No drugs with prices were found in that file.'); return; }
- setImportFile({ name: file.name, ...parsed });
+ const missing = await missingInventoryColumns(supabase);
+ const perPiece = missing.includes('pack_size');
+ setImportFile({ name: file.name, ...parsed, missing, perPiece, items: perPiece ? mergePacks(parsed.items) : parsed.items });
  } catch (err) { notifyError('Import failed: ' + (err.message || 'could not read the file')); }
  };
 
@@ -707,22 +713,12 @@ export default function DrugInventory() {
  const current = await loadInventory();
  if (!current) { notifyError('Could not read the inventory. Nothing was imported.'); return; }
  const { inserts, updates } = planImport(importFile.items, current, stockMode);
- let done = 0;
- const failed = [];
  const table = () => supabase.from('pharmacy_inventory');
- for (let i = 0; i < inserts.length; i += 200) {
- const chunk = inserts.slice(i, i + 200).map(r => ({ hospital_id: hospitalId, ...r }));
- const { error } = await table().insert(chunk);
- if (!error) { done += chunk.length; continue; }
- // Bad data in one line (codes 22/23) must not lose the other 199; anything else fails the whole group.
- if (!/^2[23]/.test(error.code || '')) { failed.push(...chunk.map(() => error.message)); continue; }
- for (const row of chunk) {
- const one = await table().insert(row);
- if (one.error) failed.push(`${row.drug_name}: ${one.error.message}`); else done += 1;
- }
- }
+ const added = await insertDrugs(supabase, inserts.map(r => withoutColumns({ hospital_id: hospitalId, ...r }, importFile.missing)));
+ let done = added.done;
+ const failed = added.failed;
  for (let i = 0; i < updates.length; i += 10) {
- const results = await Promise.all(updates.slice(i, i + 10).map(u => table().update(u.fields).eq('id', u.id).eq('hospital_id', hospitalId)));
+ const results = await Promise.all(updates.slice(i, i + 10).map(u => table().update(withoutColumns(u.fields, importFile.missing)).eq('id', u.id).eq('hospital_id', hospitalId)));
  results.forEach(({ error }, n) => { if (error) failed.push(`${updates[i + n].fields.drug_name}: ${error.message}`); else done += 1; });
  }
  setImportFile(null);
@@ -849,7 +845,7 @@ export default function DrugInventory() {
  <div style={{fontSize:'11px',color:C.sub}}>{Number(item.quantity_in_stock ?? 0)} pieces total</div>
  </td>
  <td style={css.td}>{getPackSize(item)} pcs</td>
- <td style={css.td}>{formatCurrency(item.price_kes ?? Number(item.selling_price || 0) * getPackSize(item))}</td>
+ <td style={css.td}>{item.price_kes == null && item.pack_size == null ? '—' : formatCurrency(item.price_kes ?? Number(item.selling_price || 0) * getPackSize(item))}</td>
  <td style={css.td}>{formatCurrency(item.piece_price_kes ?? item.selling_price)}</td>
  <td style={css.td}>
  {item.cost_price_kes != null ? <><strong>{formatCurrency(Number(item.price_kes || 0) - Number(item.cost_price_kes || 0))}</strong><div style={{fontSize:11,color:C.sub}}>{Number(item.price_kes || 0) > 0 ? `${(((Number(item.price_kes || 0) - Number(item.cost_price_kes || 0)) / Number(item.price_kes || 0)) * 100).toFixed(1)}% gross margin` : '—'}</div></> : '—'}
@@ -940,7 +936,7 @@ export default function DrugInventory() {
 
  </div>
 
- {importFile && <ImportModal file={importFile} inventory={inventory} busy={importing} onClose={() => setImportFile(null)} onImport={runImport} />}
+ {importFile && <ImportModal file={importFile} perPiece={importFile.perPiece} inventory={inventory} busy={importing} onClose={() => setImportFile(null)} onImport={runImport} />}
 
  {showModal && (
  <DrugModal

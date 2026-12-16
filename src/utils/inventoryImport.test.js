@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { nameWithStrength, parseCsv, planImport, readInventoryFile, rowsToItems, toCsv } from './inventoryImport'
+import { mergePacks, missingInventoryColumns, nameWithStrength, parseCsv, planImport, readInventoryFile, rowsToItems, toCsv } from './inventoryImport'
 
 const HEAD = 'Drug Name,Generic,Category,Form,Strength,Whole Packs,Loose Pieces,Pack Size,Whole-Pack Price,Piece Price,Whole-Pack Cost,Reorder Level,Supplier,Location,Controlled,Cold Chain'
 const LIST = `${HEAD}
@@ -46,6 +46,17 @@ describe('inventory import', () => {
     expect(nameWithStrength('Foo 25 mg', '5 mg')).toBe('Foo 25 mg 5 mg')
     expect(nameWithStrength('Ecosprin-75', '75 mg')).toBe('Ecosprin 75 mg')
     expect(nameWithStrength('Cobalin-H', 'Not printed')).toBe('Cobalin-H')
+  })
+
+  it('works on a database without pack columns', async () => {
+    const gone = ['pack_size', 'price_kes', 'piece_price_kes']
+    const db = { from: () => ({ select: (c) => ({ limit: async () => { const x = c.split(',').find((k) => gone.includes(k)); return { error: x ? { message: `column pharmacy_inventory.${x} does not exist` } : null } } }) }) }
+    expect((await missingInventoryColumns(db)).sort()).toEqual([...gone].sort())
+    const pack = (pack_size, pieces, selling_price) => ({ drug_name: 'Nogluc 5 mg', strength: '5 mg', pack_size, pieces, selling_price })
+    const merged = mergePacks([pack(112, 1120, 4), pack(28, 280, 5)])
+    expect(merged).toMatchObject([{ pack_size: 28, pieces: 1400, selling_price: 5 }])
+    const saved = [{ id: 'n', drug_name: 'Nogluc 5 mg', strength: '5 mg', quantity_in_stock: 1400 }]
+    expect(planImport(merged, saved)).toMatchObject({ inserts: [], updates: [{ id: 'n' }] })
   })
 
   it('reports a drug listed twice, and needs the name and price columns', () => {
