@@ -404,12 +404,12 @@ function Spinner() {
 
 function KpiCard({ label, value, sub, color = C.primary, loading }) {
   return (
-    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 14, padding: '16px 18px' }}>
-      <div style={{ fontSize: 11, color: C.muted, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</div>
+    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 12, padding: '10px 14px' }}>
+      <div style={{ fontSize: 12, color: C.muted }}>{label}</div>
       {loading
         ? <div style={{ marginTop: 10, height: 22, width: '55%', borderRadius: 6, background: '#E5E7EB' }} />
-        : <div style={{ marginTop: 8, fontSize: 24, fontWeight: 800, color }}>{value}</div>}
-      {sub ? <div style={{ marginTop: 5, fontSize: 11.5, color: C.muted }}>{sub}</div> : null}
+        : <div style={{ marginTop: 2, fontSize: 20, lineHeight: 1.2, fontWeight: 800, color }}>{value}</div>}
+      {sub ? <div style={{ marginTop: 2, fontSize: 11, color: C.muted }}>{sub}</div> : null}
     </div>
   )
 }
@@ -1410,7 +1410,7 @@ export default function Reports() {
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14, flexWrap: 'wrap', marginBottom: 18 }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: C.text }}>Reports & Analytics</h2>
+          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: C.text }}>Reports & Analytics</h2>
           <div style={{ marginTop: 4, fontSize: 12.5, color: C.muted }}>{hospitalName} live operational, statutory, clinical, pharmacy, and stewardship reporting.</div>
         </div>
         <div style={{ display: 'flex', gap: 6, padding: 4, borderRadius: 12, border: `1px solid ${C.border}`, background: '#fff', flexWrap: 'wrap' }}>
@@ -1426,14 +1426,14 @@ export default function Reports() {
         </div>
       </div>
 
-      <div role="tablist" aria-label="Report sections" style={{ display: 'flex', gap: 4, overflowX: 'auto', borderBottom: `1px solid ${C.border}`, marginBottom: 20 }}>
+      <div role="tablist" aria-label="Report sections" style={{ display: 'flex', flexWrap: 'wrap', gap: 2, borderBottom: `1px solid ${C.border}`, marginBottom: 14 }}>
         {TAB_OPTIONS.map(option => (
           <button
             key={option.id}
             role="tab"
             aria-selected={tab === option.id}
             onClick={() => setTab(option.id)}
-            style={{ border: 'none', background: 'transparent', padding: '10px 14px', cursor: 'pointer', fontSize: 12.5, fontWeight: tab === option.id ? 800 : 600, color: tab === option.id ? C.primary : C.muted, borderBottom: `2px solid ${tab === option.id ? C.primary : 'transparent'}`, whiteSpace: 'nowrap' }}
+            style={{ border: 'none', background: 'transparent', padding: '8px 11px', cursor: 'pointer', fontSize: 12.5, fontWeight: tab === option.id ? 800 : 600, color: tab === option.id ? C.primary : C.muted, borderBottom: `2px solid ${tab === option.id ? C.primary : 'transparent'}`, whiteSpace: 'nowrap' }}
           >
             {option.label}
           </button>

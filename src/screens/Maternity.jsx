@@ -355,7 +355,7 @@ export default function Maternity() {
       {err && <div role="alert" style={s.err}>{err}</div>}
       <div style={{ ...s.grid(160), marginBottom: 14 }}>
         {[['Active ANC', kpi.active, C.primary], ['With risk flags', kpi.highRisk, C.danger], ['Missed ANC contact', kpi.overdue, C.warn], ['In labour now', kpi.inLabour, '#175CD3']].map(([l, v, col]) => (
-          <div key={l} style={s.card}><div style={s.label}>{l}</div><div style={{ fontSize: 24, fontWeight: 800, color: col }}>{v}</div></div>
+          <div key={l} style={s.tile}><div style={s.tileLabel}>{l}</div><div style={{ ...s.tileValue, color: col }}>{v}</div></div>
         ))}
       </div>
       <nav role="tablist" style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${C.border}`, marginBottom: 14, overflowX: 'auto' }}>

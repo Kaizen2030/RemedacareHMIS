@@ -1092,6 +1092,8 @@ function AppShell() {
         .filter((item) => item.path !== '/payroll' || canSeePayroll)
         .filter((item) => (isAdmin || canAccessScreen(userRole, item.path)) && !(financialActionsBlocked && OFFLINE_RESTRICTED_PATHS.includes(item.path))),
     }))
+    // Pharmacy already holds every prescription, so whoever can open it sees one entry. Nurses keep Prescriptions.
+    .map((group) => (group.items.some((item) => item.path === '/pharmacy') ? { ...group, items: group.items.filter((item) => item.path !== '/prescriptions') } : group))
     .filter((group) => group.items.length > 0)
 
   function renderProtectedRoute(path, label, element) {
@@ -1277,7 +1279,7 @@ function AppShell() {
             <button type="button" className="rc-menu-btn" aria-label={navOpen ? 'Close menu' : 'Open menu'} aria-expanded={navOpen} aria-controls="rc-sidebar"
               onClick={() => setNavOpen((v) => !v)}>☰</button>
             <div className="rc-topbar-titles" style={{ minWidth: 0 }}>
-              {!phone && <Breadcrumbs items={breadcrumbItems} onNavigate={(path) => routerNavigate(path)} />}
+              {!phone && breadcrumbItems.length > 2 && <Breadcrumbs items={breadcrumbItems} onNavigate={(path) => routerNavigate(path)} />}
               <div className="rc-topbar-title" style={styles.screenTitle}>{currentScreenLabel}</div>
               {phone ? <div className="rc-topbar-sub" style={styles.screenSubtitle}>{hospitalProfile.name || effectiveHospitalName || 'Hospital workspace'}</div> : <div style={styles.screenSubtitle}>
                 {hospitalProfile.name || effectiveHospitalName || 'Hospital workspace'}
@@ -1697,6 +1699,10 @@ export default function App() {
 // Layout rules that inline styles cannot express: phone / tablet drawer, scrollable tables, visible keyboard focus.
 const RESPONSIVE_CSS = `
 .rc-menu-btn { display: none; }
+/* One look for every screen, the same sizes as the POS. The top bar already names the screen. */
+.rc-main h1 { font-size: 16px !important; font-weight: 700 !important; letter-spacing: 0 !important; line-height: 1.3 !important; }
+.rc-main header > div > button, .rc-main header > button { align-self: center; }
+.rc-main button:disabled { cursor: not-allowed; }
 .rc-main :focus-visible, .rc-sidebar :focus-visible { outline: 2px solid #12B76A; outline-offset: 2px; }
 @media (max-width: 900px) {
   .rc-sidebar { position: fixed; top: 0; bottom: 0; left: 0; z-index: 1300; width: min(280px, 86vw) !important; overflow-y: auto;
@@ -1739,6 +1745,11 @@ const RESPONSIVE_CSS = `
     border: 1px solid #A6E3C8; background: #ECFDF3 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23075A44' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 14px center;
     color: #075A44; font-weight: 600; font-size: 16px; font-family: inherit; }
 
+  /* The search box gets a full line of its own; the last odd number box fills its row. */
+  .rc-main [style*="display: flex"]:not([style*="column"]):has(> input[placeholder^="Search"], > div > input[placeholder^="Search"]):not(:has(> svg)) { flex-wrap: wrap !important; }
+  .rc-main [style*="display: flex"]:not([style*="column"]):not(:has(> svg)) > input[placeholder^="Search"],
+  .rc-main [style*="display: flex"]:not([style*="column"]):not(:has(> svg)) > div:has(> input[placeholder^="Search"]) { flex: 1 1 100% !important; max-width: 100% !important; width: 100% !important; }
+  .rc-main [data-phone-tiles=""] > :last-child:nth-child(odd):not(:only-child) { grid-column: 1 / -1; }
   .rc-main .rc-phone-hide, .rc-main [data-phone-folded], .rc-main [data-phone-intro], .rc-main [data-phone-filters=""] [data-phone-filter] { display: none !important; }
   .rc-main [data-phone-actions] { flex-wrap: nowrap !important; justify-content: flex-start !important; gap: 8px !important; }
   .rc-main [data-phone-actions] > button { flex: 1 1 auto; white-space: nowrap; }
@@ -1957,9 +1968,9 @@ const styles = {
     zIndex: 20,
     display: 'flex',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: 16,
-    padding: '16px 18px 12px',
+    alignItems: 'center',
+    gap: 14,
+    padding: '8px 18px',
     background: colors.bgAlt,
     borderBottom: `1px solid ${colors.border}`,
     flexWrap: 'wrap',
@@ -1995,19 +2006,20 @@ const styles = {
     fontWeight: 600,
   },
   screenTitle: {
-    fontSize: 22,
-    fontWeight: 800,
+    fontSize: 17,
+    fontWeight: 700,
+    lineHeight: 1.25,
     color: colors.text,
   },
   screenSubtitle: {
     fontSize: 12,
     color: colors.sub,
-    marginTop: 4,
+    marginTop: 1,
   },
   topbarActions: {
     display: 'flex',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     flexWrap: 'wrap',
   },
   branchSelectWrap: {
@@ -2038,10 +2050,11 @@ const styles = {
     border: `1px solid ${colors.border}`,
     background: colors.surface,
     color: colors.text,
-    borderRadius: 12,
-    padding: '10px 14px',
+    borderRadius: 9,
+    padding: '7px 11px',
     cursor: 'pointer',
-    fontWeight: 700,
+    fontSize: 12.5,
+    fontWeight: 600,
   },
   searchHint: {
     fontSize: 11,
@@ -2086,11 +2099,12 @@ const styles = {
     border: `1px solid ${colors.border}`,
     background: colors.surface,
     color: colors.text,
-    borderRadius: 12,
-    padding: '10px 12px',
+    borderRadius: 9,
+    padding: '7px 11px',
     cursor: 'pointer',
-    fontWeight: 700,
-    minWidth: 54,
+    fontSize: 12.5,
+    fontWeight: 600,
+    minWidth: 34,
   },
   notificationBtn: {
     position: 'relative',
@@ -2100,16 +2114,16 @@ const styles = {
     border: `1px solid ${colors.border}`,
     background: colors.surface,
     color: colors.text,
-    borderRadius: 12,
-    width: 42,
-    height: 42,
+    borderRadius: 9,
+    width: 34,
+    height: 34,
     padding: 0,
     cursor: 'pointer',
-    fontSize: 18,
+    fontSize: 15,
   },
   accountMenuWrap: { position: 'relative' },
-  accountMenuButton: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 168, maxWidth: 240, padding: '4px 7px', border: `1px solid ${colors.border}`, borderRadius: 12, background: colors.surface, color: colors.text, cursor: 'pointer', textAlign: 'left' },
-  accountAvatar: { width: 32, height: 32, borderRadius: '50%', background: colors.primary, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, flexShrink: 0 },
+  accountMenuButton: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 150, maxWidth: 230, padding: '3px 8px 3px 4px', border: `1px solid ${colors.border}`, borderRadius: 9, background: colors.surface, color: colors.text, cursor: 'pointer', textAlign: 'left' },
+  accountAvatar: { width: 28, height: 28, borderRadius: '50%', background: colors.primary, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, flexShrink: 0 },
   accountIdentity: { display: 'flex', flexDirection: 'column', gap: 2, overflow: 'hidden', flex: 1, fontSize: 11 },
   accountChevron: { color: colors.primary, fontSize: 13, flexShrink: 0 },
   accountMenuDropdown: { position: 'absolute', right: 0, top: 'calc(100% + 7px)', width: 240, padding: 12, background: colors.surface, border: `1px solid ${colors.border}`, borderRadius: 12, boxShadow: '0 16px 34px rgba(16,24,40,0.16)', zIndex: 80 },

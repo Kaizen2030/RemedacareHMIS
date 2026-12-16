@@ -275,8 +275,8 @@ export default function HivTb() {
       {err && <div role="alert" style={s.err}>{err}</div>}
       <div style={{ ...s.grid(160), marginBottom: 14 }}>
         {[['On ART', kpi.active, C.primary, ''], ['VL suppression', `${kpi.withVl ? Math.round((kpi.suppressed / kpi.withVl) * 100) : 0}%`, C.success, 'active'], ['Unsuppressed (EAC)', kpi.unsuppressed, C.danger, 'eac'], ['VL overdue', kpi.overdue, C.warn, 'overdue'], ['On TB treatment', kpi.tbOpen, '#175CD3', null]].map(([l, v, col, f]) => (
-          <button key={l} type="button" style={{ ...s.card, textAlign: 'left', cursor: 'pointer' }} onClick={() => { if (f === null) setTab('tb'); else { setTab('art'); setFilter(f) } }}>
-            <div style={s.label}>{l}</div><div style={{ fontSize: 24, fontWeight: 800, color: col }}>{v}</div>
+          <button key={l} type="button" style={{ ...s.tile, textAlign: 'left', cursor: 'pointer' }} onClick={() => { if (f === null) setTab('tb'); else { setTab('art'); setFilter(f) } }}>
+            <div style={s.tileLabel}>{l}</div><div style={{ ...s.tileValue, color: col }}>{v}</div>
           </button>
         ))}
       </div>

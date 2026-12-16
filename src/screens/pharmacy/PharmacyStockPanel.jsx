@@ -23,7 +23,7 @@ export default function PharmacyStockPanel({
         <div>
           <h1 style={css.title}>Pharmacy and Prescription Queue</h1>
           <div style={css.subtitle}>
-            Consultant prescriptions land here automatically, grouped into patient cards, with pharmacist approval, POS drug search, cart review, and receipt creation at release.
+            Approve, then release with a receipt.
           </div>
         </div>
         <button style={{ ...css.btn, ...css.btnGhost }} onClick={fetchData}>Refresh</button>
@@ -44,20 +44,17 @@ export default function PharmacyStockPanel({
           <span style={{ color: C.muted }}>to</span>
           <Badge color="green" label="Released with receipt" />
         </div>
-        <div className="rc-phone-hide" style={{ fontSize: '12px', color: C.sub, flex: 1, minWidth: '220px' }}>
-          Each patient card keeps pending, approved, rejected, and released lines together so pharmacy can see the whole medication story, then search stock by name or abbreviation before adding drugs to the POS cart.
-        </div>
-        <div style={{ minWidth: '280px', flex: 1 }}>
-          <label style={css.label} htmlFor="pharmacy-queue-pharmacist">Pharmacist Handling Queue</label>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: 'auto' }}>
+          <label style={{ fontSize: '12px', color: C.sub }} htmlFor="pharmacy-queue-pharmacist">Pharmacist</label>
           <select
             id="pharmacy-queue-pharmacist"
-            style={{ ...css.input, cursor: 'pointer' }}
+            style={{ ...css.input, width: '260px', maxWidth: '100%', cursor: 'pointer' }}
             value={pharmacistName}
             onChange={e => setPharmacistName(e.target.value)}
             disabled={pharmacyStaff.length === 0}
           >
             <option value="">
-              {pharmacyStaff.length > 0 ? 'Select pharmacist handling this queue' : 'No pharmacy staff found'}
+              {pharmacyStaff.length > 0 ? 'Select pharmacist' : 'No pharmacy staff found'}
             </option>
             {pharmacyStaff.map(member => (
               <option key={member.id} value={member.full_name}>
@@ -65,11 +62,7 @@ export default function PharmacyStockPanel({
               </option>
             ))}
           </select>
-          <div style={{ fontSize: '11px', color: C.sub, marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-            {pharmacyStaff.length > 0
-              ? `${pharmacyStaff.length} active pharmacy staff loaded. On-duty team members appear first in the dropdown.`
-              : 'No active pharmacy staff found in HR / departments.'}
-          </div>
+          {pharmacyStaff.length === 0 && <span style={{ fontSize: '11px', color: C.sub }}>Add pharmacy staff in HR</span>}
         </div>
       </div>
 

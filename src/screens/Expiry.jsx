@@ -324,7 +324,6 @@ export default function Expiry() {
  {activeTab !== 'writeoffs' ? (
  tabData[activeTab].length === 0 ? (
  <div style={s.empty}>
- <div style={{ fontSize: 40, marginBottom: 10 }}>No data</div>
  <div>{activeTab === 'expired' ? 'No expired drugs — great!' : 'No drugs expiring in this range'}</div>
  </div>
  ) : (
@@ -604,8 +603,8 @@ const s = {
  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
  title: { fontSize: 26, fontWeight: 800, margin: 0, color: '#111' },
  subtitle: { color: '#777', margin: '4px 0 0 0', fontSize: 13 },
- statsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12, marginBottom: 20 },
- statCard: { borderRadius: 8, padding: '14px 16px' },
+ statsGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px', marginBottom: '14px', maxWidth: '1000px' },
+ statCard: { borderRadius: '12px', padding: '10px 14px' },
  input: { border: '1px solid #e0e0e0', borderRadius: 8, padding: '9px 12px', fontSize: 13, outline: 'none', boxSizing: 'border-box', fontFamily: 'inherit', width: '100%' },
  select: { border: '1px solid #e0e0e0', borderRadius: 8, padding: '9px 12px', fontSize: 13, outline: 'none', background: '#fff', cursor: 'pointer', fontFamily: 'inherit' },
  label: { display: 'block', fontSize: 11, fontWeight: 600, color: '#555', marginBottom: 5, textTransform: 'uppercase', letterSpacing: '0.3px' },
@@ -617,7 +616,7 @@ const s = {
  th: { fontSize: 11, color: '#888', fontWeight: 600, textAlign: 'left', padding: '12px 14px', borderBottom: '2px solid #f0f0f0', textTransform: 'uppercase', letterSpacing: '0.5px', background: '#fafafa', whiteSpace: 'nowrap' },
  td: { fontSize: 13, color: '#333', padding: '12px 14px', verticalAlign: 'middle' },
  pill: { fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 99, display: 'inline-block' },
- empty: { color: '#bbb', textAlign: 'center', padding: '60px 0', fontSize: 14 },
+ empty: { color: '#bbb', textAlign: 'center', padding: '28px 0', fontSize: 13 },
  primaryBtn: { background: '#0F6E56', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: 8, fontWeight: 600, cursor: 'pointer', fontSize: 14, fontFamily: 'inherit' },
  dangerBtn: { background: '#E24B4A', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: 6, fontWeight: 600, cursor: 'pointer', fontSize: 12, fontFamily: 'inherit' },
  dangerBtnFull:{ background: '#E24B4A', color: '#fff', border: 'none', padding: 10, borderRadius: 8, fontWeight: 600, cursor: 'pointer', fontSize: 13, width: '100%', fontFamily: 'inherit' },

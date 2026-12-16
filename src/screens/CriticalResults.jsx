@@ -192,7 +192,7 @@ function Report({ hospitalId }) {
     supabase.rpc('critical_stats', { p_hospital: hospitalId, p_from: from, p_to: to }).then(({ data }) => setR(data))
   }, [hospitalId, from, to])
   const tile = (label, value, good) => (
-    <div style={s.card}><div style={s.label}>{label}</div><div style={{ fontSize: 22, fontWeight: 800, color: good == null ? C.text : good ? C.success : C.danger }}>{value ?? '—'}</div></div>
+    <div style={s.tile}><div style={s.tileLabel}>{label}</div><div style={{ ...s.tileValue, color: good == null ? C.text : good ? C.success : C.danger }}>{value ?? '—'}</div></div>
   )
   return (
     <div style={{ display: 'grid', gap: 12 }}>

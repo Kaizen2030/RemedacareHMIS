@@ -405,13 +405,16 @@ const handleRemovePrescriptionRow = index => {
  useEffect(() => {
   if (!hospitalId) return
   const fetchInventory = async () => {
-   const { data } = await fetchAll(() => supabase
+   const load = (columns) => fetchAll(() => supabase
     .from('pharmacy_inventory')
-    .select('id, drug_name, generic_name, strength, quantity_in_stock, is_active')
+    .select(columns)
     .eq('hospital_id', hospitalId)
     .eq('is_active', true)
     .order('drug_name')
     .order('id'))
+   const columns = 'id, drug_name, generic_name, strength, quantity_in_stock, is_active'
+   // Older databases have no photo column; the drug list must still load.
+   const { data } = await executeWithFallback(() => load(`${columns}, image_url`), () => load(columns))
    setInventory(data || [])
   }
   fetchInventory()

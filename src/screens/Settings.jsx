@@ -1814,7 +1814,7 @@ const s = {
  header: { display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:20, flexWrap:'wrap', gap:10 },
  title: { fontSize:26, fontWeight:800, margin:0, color:'#111' },
  subtitle: { color:'#777', margin:'4px 0 0', fontSize:13, display:'flex', alignItems:'center', gap:6, flexWrap:'wrap' },
- saveBtn: { background:'#0F6E56', color:'#fff', border:'none', padding:'11px 24px', borderRadius:8, fontWeight:700, cursor:'pointer', fontSize:14, transition:'background .2s' },
+ saveBtn: { background:'#0F6E56', color:'#fff', border:'none', padding:'7px 14px', borderRadius:8, fontWeight:600, cursor:'pointer', fontSize:13, transition:'background .2s' },
  tabRow: { display:'flex', gap:6, marginBottom:20, flexWrap:'wrap', background:'#fff', padding:'10px 12px', borderRadius:12, border:'1px solid #eee' },
  tab: { padding:'8px 16px', border:'1px solid transparent', borderRadius:8, background:'none', cursor:'pointer', fontSize:13, color:'#555', fontWeight:500, transition:'all .15s' },
  tabActive: { background:'#0F6E56', color:'#fff', fontWeight:600 },

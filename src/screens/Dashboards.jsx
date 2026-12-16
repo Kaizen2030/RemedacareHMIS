@@ -20,9 +20,9 @@ const daysAgo = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0
 
 function Tile({ label, value, sub, warn }) {
   return (
-    <div style={{ border: `1px solid ${warn ? C.danger : C.border}`, borderRadius: 10, padding: 12, background: '#fff' }}>
+    <div style={{ border: `1px solid ${warn ? C.danger : C.border}`, borderRadius: 12, padding: '10px 14px', background: '#fff' }}>
       <div style={s.sub}>{label}</div>
-      <div style={{ fontSize: 22, fontWeight: 800, color: warn ? C.danger : undefined }}>{value}</div>
+      <div style={{ fontSize: 20, lineHeight: 1.2, marginTop: 2, fontWeight: 800, color: warn ? C.danger : undefined }}>{value}</div>
       {sub && <div style={{ fontSize: 11, color: C.sub }}>{sub}</div>}
     </div>
   )

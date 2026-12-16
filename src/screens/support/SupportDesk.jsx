@@ -440,7 +440,7 @@ function Report({ cfg, hospitalId }) {
   }, [hospitalId, cfg.code])
   const sum = useMemo(() => summarise(rows || []), [rows])
   if (!rows) return <div style={s.sub}>Loading…</div>
-  const tile = (l, v, tone) => <div style={{ border: `1px solid ${C.border}`, borderRadius: 10, padding: 12 }}><div style={s.sub}>{l}</div><div style={{ fontSize: 22, fontWeight: 800, color: tone }}>{v ?? '—'}</div></div>
+  const tile = (l, v, tone) => <div style={{ border: `1px solid ${C.border}`, borderRadius: 12, padding: '10px 14px' }}><div style={s.sub}>{l}</div><div style={{ fontSize: 20, lineHeight: 1.2, marginTop: 2, fontWeight: 800, color: tone }}>{v ?? '—'}</div></div>
   return (
     <div>
       <div style={s.grid(150)}>
@@ -568,7 +568,7 @@ function ExecDashboard({ hospitalId }) {
   if (err) return <div role="alert" style={s.err}>{err}</div>
   if (!k) return <div style={s.sub}>Loading…</div>
   const kes = (v) => (v === undefined ? '—' : `KES ${Number(v).toLocaleString('en-KE')}`)
-  const tile = (l, v, warn) => <div style={{ border: `1px solid ${warn ? C.danger : C.border}`, borderRadius: 10, padding: 12 }}><div style={s.sub}>{l}</div><div style={{ fontSize: 22, fontWeight: 800, color: warn ? C.danger : undefined }}>{v ?? '—'}</div></div>
+  const tile = (l, v, warn) => <div style={{ border: `1px solid ${warn ? C.danger : C.border}`, borderRadius: 12, padding: '10px 14px' }}><div style={s.sub}>{l}</div><div style={{ fontSize: 20, lineHeight: 1.2, marginTop: 2, fontWeight: 800, color: warn ? C.danger : undefined }}>{v ?? '—'}</div></div>
   const occ = k.beds_total ? Math.round((k.beds_occupied / k.beds_total) * 100) : null
   return (
     <div>

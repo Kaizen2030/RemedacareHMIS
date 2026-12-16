@@ -3021,7 +3021,7 @@ const s = {
  title: { fontSize:26, fontWeight:800, margin:0, color:'#111' },
  subtitle: { color:'#777', margin:'4px 0 0', fontSize:13 },
  primaryBtn: { background:'#0F6E56', color:'#fff', border:'none', padding:'10px 20px', borderRadius:8, fontWeight:600, cursor:'pointer', fontSize:14 },
- tabToggle: { padding:'9px 16px', border:'1px solid #e0e0e0', borderRadius:8, background:'#fff', cursor:'pointer', fontSize:13, color:'#555', fontWeight:500 },
+ tabToggle: { padding:'7px 12px', border:'1px solid #e0e0e0', borderRadius:8, background:'#fff', cursor:'pointer', fontSize:13, color:'#555', fontWeight:500 },
  tabActive: { background:'#0F6E56', color:'#fff', border:'1px solid #0F6E56' },
  rangeSelect:{ padding:'9px 12px', border:'1px solid #ddd', borderRadius:8, fontSize:13, cursor:'pointer', background:'#fff', color:'#333' },
  registryToolbar: { display:'flex', gap:10, flexWrap:'wrap', marginBottom:14, background:'#fff', padding:'14px 16px', border:'1px solid #eee', borderRadius:12 },

@@ -703,14 +703,13 @@ export default function Referrals() {
 
   return (
     <div style={pageStyle}>
-      <div style={{ display: 'grid', gap: 18 }}>
-        <div style={{ ...cardStyle, padding: 20 }}>
+      <div style={{ display: 'grid', gap: 12 }}>
+        <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'flex-start', flexWrap: 'wrap' }}>
             <div>
-              <div style={eyebrowStyle}>Clinical</div>
-              <h1 style={{ margin: '6px 0 0', fontSize: 28, fontWeight: 800, color: C.textStrong }}>Referral Management</h1>
-              <div style={{ fontSize: 13, color: C.sub, marginTop: 8, lineHeight: 1.6 }}>
-                Structured patient referrals, facility handoff tracking, and Kenya MOH-style printable referral letters.
+              <h1 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: C.textStrong }}>Referral Management</h1>
+              <div style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>
+                Refer patients and print the MOH referral letter.
               </div>
             </div>
           </div>
@@ -723,9 +722,9 @@ export default function Referrals() {
             ['Completed', stats.completed],
             ['Emergency', stats.emergency],
           ].map(([label, value]) => (
-            <div key={label} style={{ ...cardStyle, padding: '16px 18px' }}>
-              <div style={{ fontSize: 11, color: C.sub, textTransform: 'uppercase', letterSpacing: '.08em', fontWeight: 800 }}>{label}</div>
-              <div style={{ fontSize: 28, fontWeight: 800, color: C.textStrong, marginTop: 8 }}>{value}</div>
+            <div key={label} style={{ ...cardStyle, padding: '10px 14px' }}>
+              <div style={{ fontSize: 12, color: C.sub }}>{label}</div>
+              <div style={{ fontSize: 20, lineHeight: 1.2, fontWeight: 800, color: C.textStrong, marginTop: 2 }}>{value}</div>
             </div>
           ))}
         </div>
@@ -1144,8 +1143,7 @@ const pageStyle = {
 const cardStyle = {
   background: C.surface,
   border: `1px solid ${C.border}`,
-  borderRadius: 18,
-  boxShadow: '0 10px 30px rgba(15, 23, 42, 0.04)',
+  borderRadius: 12,
 }
 
 const cardInset = {

@@ -478,7 +478,7 @@ function Stats({ hospitalId }) {
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => { void supabase.rpc('icu_stats', { p_hospital: hospitalId, p_from: range.from, p_to: range.to }).then(({ data, error }) => { if (error) setErr(friendly(error)); else { setErr(''); setD(data) } }) }, [hospitalId, range])
-  const tile = (l, v, warn) => <div style={{ border: `1px solid ${warn ? C.danger : C.border}`, borderRadius: 10, padding: 12, background: '#fff' }}><div style={s.sub}>{l}</div><div style={{ fontSize: 22, fontWeight: 800, color: warn ? C.danger : undefined }}>{v ?? '—'}</div></div>
+  const tile = (l, v, warn) => <div style={{ border: `1px solid ${warn ? C.danger : C.border}`, borderRadius: 12, padding: '10px 14px', background: '#fff' }}><div style={s.sub}>{l}</div><div style={{ fontSize: 20, lineHeight: 1.2, marginTop: 2, fontWeight: 800, color: warn ? C.danger : undefined }}>{v ?? '—'}</div></div>
   return (
     <div style={s.card}>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>

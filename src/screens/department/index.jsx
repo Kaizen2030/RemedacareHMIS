@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import supabase from '../../supabase'
 import { canPerformAction, resolveRole } from '../../access'
 import { useHospital } from '../../context'
+import { executeWithFallback } from '../../utils/dbCompat'
+import DrugPhoto from '../../components/DrugPhoto'
 import { canonicalizePrescriptionDrug, findInventoryMatch, getDrugAvailability, suggestDrugs } from '../../utils/pharmacy'
 import { fetchAll } from '../../utils/fetchAll'
 import { getLabTestsForCategory, LAB_TEST_CATEGORIES } from '../../utils/labCatalog'
@@ -614,11 +616,11 @@ const css = {
   typeBadge: () => ({ display: 'inline-block', padding: '1px 8px', borderRadius: '4px', background: '#F2F4F7', color: '#344054', fontSize: '11.5px', fontWeight: 700, marginTop: '6px', textTransform: 'capitalize' }),
   backBtn: { padding: '8px 14px', borderRadius: '8px', border: '1px solid #D0D5DD', background: '#fff', color: '#101828', fontSize: '13px', fontWeight: 600, cursor: 'pointer' },
   dangerBtn: { padding: '8px 14px', borderRadius: '8px', border: '1px solid #B42318', background: '#fff', color: '#B42318', fontSize: '13px', fontWeight: 700, cursor: 'pointer' },
-  statRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: '10px', marginBottom: '14px' },
+  statRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: '10px', marginBottom: '14px', maxWidth: '1000px' },
   statCard: () => ({ background: '#fff', border: '1px solid #D0D5DD', borderRadius: '10px', padding: '12px 14px' }),
-  statNum: { fontSize: '24px', fontWeight: 800, lineHeight: 1.1, color: '#101828' },
-  statLbl: { fontSize: '12.5px', color: '#344054', fontWeight: 700, marginTop: '2px' },
-  statSub: { fontSize: '11.5px', color: '#475467', marginTop: '1px' },
+  statNum: { fontSize: '20px', fontWeight: 800, lineHeight: 1.2, color: '#101828', marginTop: '2px' },
+  statLbl: { fontSize: '12px', color: '#344054', fontWeight: 500, marginTop: '2px' },
+  statSub: { fontSize: '11px', color: '#475467', marginTop: '2px' },
   card: { background: '#fff', border: '1px solid #D0D5DD', borderRadius: '10px', padding: '14px 16px', marginBottom: '12px', minWidth: 0 },
   sectionTitle: { fontWeight: 800, fontSize: '15px', color: '#101828', display: 'flex', alignItems: 'center', gap: '8px' },
   sectionCount: { fontSize: '11.5px', fontWeight: 700, background: '#F2F4F7', color: '#344054', borderRadius: '999px', padding: '1px 8px' },
@@ -1077,8 +1079,10 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
   useEffect(() => {
     if (!hospitalId || !visit) return
     // Fetch inventory
-    fetchAll(() => supabase.from('pharmacy_inventory').select('id,drug_name,generic_name,strength,quantity_in_stock')
+    const loadDrugs = (columns) => fetchAll(() => supabase.from('pharmacy_inventory').select(columns)
       .eq('hospital_id', hospitalId).eq('is_active', true).order('drug_name').order('id'))
+    // Older databases have no photo column; the drug list must still load.
+    executeWithFallback(() => loadDrugs('id,drug_name,generic_name,strength,quantity_in_stock,image_url'), () => loadDrugs('id,drug_name,generic_name,strength,quantity_in_stock'))
       .then(({ data }) => setInventory(data || []))
     // Fetch vitals
     supabase.from('vitals').select('*').eq('visit_id', visit.id)
@@ -1664,7 +1668,7 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
                             <datalist id={`dept-rx-${i}`}>
                               {suggestDrugs(rx.drug_name, inventory).map(({ item }) => <option key={item.id} value={item.drug_name}>{[item.generic_name, item.strength].filter(Boolean).join(' ')}</option>)}
                             </datalist>
-                            {rx.drug_name && <div style={{ fontSize: 11, marginTop: 4, color: stockInfo(rx.drug_name, rx.quantity).color }}>{stockInfo(rx.drug_name, rx.quantity).label}</div>}
+                            {rx.drug_name && <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, marginTop: 6, color: stockInfo(rx.drug_name, rx.quantity).color }}><DrugPhoto item={findInventoryMatch(rx.drug_name, inventory)} name={rx.drug_name} size={44} />{stockInfo(rx.drug_name, rx.quantity).label}</div>}
                           </div>
                           <div style={fg}>
                             <label style={lbl}>Dosage</label>

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import supabase from '../../supabase'
 import { useHospital } from '../../context'
 import { colors as C } from '../../theme'
+import { readSubstitution } from '../../utils/substitution'
 
 const when = (value) => (value ? new Date(value).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 const clip = (text, length = 220) => { const t = String(text || '').replace(/\s+/g, ' ').trim(); return t.length > length ? `${t.slice(0, length - 1)}…` : t }
@@ -12,6 +13,28 @@ const diagnosisOf = (c) => {
   const named = rows.map((d) => [d.code || d.icd10_code, d.description || d.label || d.text].filter(Boolean).join(' ')).filter(Boolean)
   if (named.length) return named.join('; ')
   return [c?.icd10_code || c?.icd_code, c?.icd10_description || c?.diagnosis].filter(Boolean).join(' ') || ''
+}
+
+const labText = (t) => `${t.test_type || t.test_name || 'Test'}: ${t.result_value || t.result_text || t.status || 'pending'}${t.is_abnormal || t.abnormal ? ' (abnormal)' : ''}`
+
+// Earlier visits, newest first, each with its diagnosis, medicines and lab results. Records without a visit go by day.
+export function buildTimeline({ consultations = [], medicines = [], labs = [], visits = [] }, visitId) {
+  const byKey = new Map()
+  const at = (row, id) => {
+    const key = id || `day-${String(row.created_at || '').slice(0, 10)}`
+    if (!byKey.has(key)) byKey.set(key, { key, date: row.created_at, type: '', doctor: '', diagnosis: '', complaint: '', medicines: [], labs: [] })
+    return byKey.get(key)
+  }
+  visits.forEach((v) => Object.assign(at(v, v.id), { type: v.visit_type || '', doctor: v.assigned_doctor_name || '', complaint: v.chief_complaint || '' }))
+  consultations.forEach((c) => {
+    const entry = at(c, c.visit_id)
+    entry.doctor = entry.doctor || c.doctor_name || ''
+    entry.diagnosis = entry.diagnosis || diagnosisOf(c)
+    entry.complaint = entry.complaint || c.presenting_complaint || ''
+  })
+  medicines.forEach((rx) => at(rx, rx.visit_id).medicines.push(rx))
+  labs.forEach((t) => at(t, t.visit_id).labs.push(t))
+  return [...byKey.values()].filter((entry) => entry.key !== visitId).sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
 }
 
 function Row({ label, children }) {
@@ -27,21 +50,23 @@ function Row({ label, children }) {
 export default function PharmacyPatientHistory({ group }) {
   const { hospitalId } = useHospital()
   const [data, setData] = useState(null)
-  const [showPast, setShowPast] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const patientId = group.patientId
   const visitId = group.visitId
 
   useEffect(() => {
-    if (!hospitalId || !patientId) { setData({ consultations: [], medicines: [], labs: [] }); return undefined }
+    if (!hospitalId || !patientId) { setData({ consultations: [], medicines: [], labs: [], visits: [], problems: 0 }); return undefined }
     let live = true
     ;(async () => {
-      const safe = async (query) => { try { const { data: rows, error } = await query; return error ? [] : rows || [] } catch { return [] } }
-      const [consultations, medicines, labs] = await Promise.all([
-        safe(supabase.from('consultations').select('*').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(6)),
-        safe(supabase.from('prescriptions').select('id, visit_id, drug_name, dosage, frequency, duration, status, created_at').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(30)),
-        visitId ? safe(supabase.from('lab_tests').select('*').eq('hospital_id', hospitalId).eq('visit_id', visitId).limit(20)) : [],
+      let problems = 0
+      const safe = async (query) => { try { const { data: rows, error } = await query; if (error) problems += 1; return error ? [] : rows || [] } catch { problems += 1; return [] } }
+      const [consultations, medicines, labs, visits] = await Promise.all([
+        safe(supabase.from('consultations').select('*').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(20)),
+        safe(supabase.from('prescriptions').select('*').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(80)),
+        safe(supabase.from('lab_tests').select('*').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(60)),
+        safe(supabase.from('visits').select('id, visit_number, visit_type, status, assigned_doctor_name, chief_complaint, created_at').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(20)),
       ])
-      if (live) setData({ consultations, medicines, labs })
+      if (live) setData({ consultations, medicines, labs, visits, problems })
     })()
     return () => { live = false }
   }, [hospitalId, patientId, visitId])
@@ -50,8 +75,8 @@ export default function PharmacyPatientHistory({ group }) {
   if (!data) return <div style={{ ...box, color: C.sub, fontSize: 13 }}>Loading clinical summary…</div>
 
   const current = data.consultations.find((c) => c.visit_id === visitId) || null
-  const past = data.consultations.filter((c) => c !== current)
-  const pastMedicines = data.medicines.filter((rx) => rx.visit_id !== visitId)
+  const timeline = buildTimeline(data, visitId)
+  const shown = showAll ? timeline : timeline.slice(0, 2)
   const v = group.latestVitals || {}
   const vitals = [
     v.bp_systolic && `BP ${v.bp_systolic}/${v.bp_diastolic || '—'}`,
@@ -62,7 +87,7 @@ export default function PharmacyPatientHistory({ group }) {
     v.height_cm && `${v.height_cm} cm`,
     v.blood_sugar && `Sugar ${v.blood_sugar}`,
   ].filter(Boolean).join(' · ')
-  const labs = data.labs.map((t) => `${t.test_type || t.test_name || 'Test'}: ${t.result_value || t.result_text || t.status || 'pending'}${t.is_abnormal || t.abnormal ? ' (abnormal)' : ''}`)
+  const labs = visitId ? data.labs.filter((t) => t.visit_id === visitId).map(labText) : []
 
   return (
     <section aria-label="Clinical summary" style={box}>
@@ -82,34 +107,37 @@ export default function PharmacyPatientHistory({ group }) {
         <Row label="Lab">{labs.length ? labs.join(' · ') : null}</Row>
       </div>
 
-      {(past.length > 0 || pastMedicines.length > 0) && (
-        <div style={{ marginTop: 10, borderTop: `1px solid ${C.border}`, paddingTop: 8 }}>
-          <button type="button" aria-expanded={showPast} onClick={() => setShowPast((open) => !open)}
-            style={{ border: 0, background: 'transparent', color: C.primary, fontWeight: 700, fontSize: 13, cursor: 'pointer', padding: 0 }}>
-            {showPast ? 'Hide history' : `History: ${past.length} earlier visit${past.length === 1 ? '' : 's'} · ${pastMedicines.length} earlier medicine${pastMedicines.length === 1 ? '' : 's'}`}
-          </button>
-          {showPast && (
-            <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-              {past.map((c) => (
-                <div key={c.id} style={{ fontSize: 12.5, lineHeight: 1.5 }}>
-                  <div><b>{when(c.created_at)}</b>{c.doctor_name ? ` · Dr. ${c.doctor_name}` : ''}</div>
-                  <div style={{ color: C.sub }}>{clip(diagnosisOf(c) || c.presenting_complaint || 'No diagnosis recorded', 140)}</div>
-                </div>
-              ))}
-              {pastMedicines.length > 0 && (
-                <div style={{ fontSize: 12.5, lineHeight: 1.6 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 2 }}>Earlier medicines</div>
-                  {pastMedicines.slice(0, 12).map((rx) => (
-                    <div key={rx.id} style={{ color: C.sub }}>
-                      {when(rx.created_at)} · <span style={{ color: C.text }}>{rx.drug_name}</span>{[rx.dosage, rx.frequency, rx.duration].filter(Boolean).length ? ` · ${[rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(' ')}` : ''} · {rx.status || 'Pending'}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+      <div role="region" aria-label="Patient timeline" style={{ marginTop: 10, borderTop: `1px solid ${C.border}`, paddingTop: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline', marginBottom: 8 }}>
+          <div style={{ fontSize: 14, fontWeight: 800 }}>Patient timeline</div>
+          {timeline.length > 2 && (
+            <button type="button" aria-expanded={showAll} onClick={() => setShowAll((open) => !open)}
+              style={{ border: 0, background: 'transparent', color: C.primary, fontWeight: 700, fontSize: 12.5, cursor: 'pointer', padding: 0 }}>
+              {showAll ? 'Show less' : `Show all ${timeline.length} visits`}
+            </button>
           )}
         </div>
-      )}
+        {data.problems > 0 && <div role="alert" style={{ fontSize: 12, color: C.warn, marginBottom: 6 }}>Some history could not be loaded.</div>}
+        {timeline.length === 0 && data.problems === 0 && <div style={{ fontSize: 12.5, color: C.sub }}>No earlier visits.</div>}
+        <div style={{ display: 'grid', gap: 10 }}>
+          {shown.map((visit) => (
+            <div key={visit.key} style={{ borderLeft: `2px solid ${C.border}`, paddingLeft: 12, fontSize: 12.5, lineHeight: 1.5, overflowWrap: 'anywhere' }}>
+              <div><b>{when(visit.date)}</b><span style={{ color: C.sub }}>{[visit.type, visit.doctor && `Dr. ${visit.doctor}`].filter(Boolean).map((t) => ` · ${t}`).join('')}</span></div>
+              <div>{clip(visit.diagnosis || visit.complaint || 'No diagnosis recorded', 140)}</div>
+              {visit.medicines.map((rx) => {
+                const swap = readSubstitution(rx)
+                return (
+                  <div key={rx.id} style={{ color: C.sub }}>
+                    <span style={{ color: C.text }}>{rx.drug_name}</span>{[rx.dosage, rx.frequency, rx.duration].filter(Boolean).length ? ` · ${[rx.dosage, rx.frequency, rx.duration].filter(Boolean).join(' ')}` : ''} · {rx.status || 'Pending'}
+                    {swap && <span style={{ color: C.blue }}> · for {swap.from} ({swap.reason})</span>}
+                  </div>
+                )
+              })}
+              {visit.labs.length > 0 && <div style={{ color: C.sub }}>Lab: {visit.labs.map(labText).join(' · ')}</div>}
+            </div>
+          ))}
+        </div>
+      </div>
     </section>
   )
 }

@@ -23,7 +23,6 @@ export default function WardOverview({
     <section style={{ display: 'grid', gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div style={styles.sectionLabel}>Ward Operations</div>
-        {canManageWards && <button type="button" style={styles.btn} onClick={onOpenAddWard}>+ Add Ward</button>}
       </div>
 
       <div style={styles.statsRow}>

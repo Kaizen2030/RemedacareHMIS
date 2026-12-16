@@ -4,10 +4,14 @@ export const TONES = {
   green: [C.successL, C.success], red: [C.dangerL, C.danger], yellow: [C.warnL, C.warn], gray: ['#F2F4F7', '#475467'], blue: ['#EFF8FF', '#175CD3'],
 }
 export const s = {
-  page: { padding: '20px 24px', maxWidth: 1440, margin: '0 auto', color: C.text, fontFamily: typography.fontFamily, fontSize: 13 },
-  card: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: 16 },
-  h1: { fontSize: 22, margin: 0, color: C.textStrong },
+  page: { padding: '14px 18px', maxWidth: 1440, margin: '0 auto', color: C.text, fontFamily: typography.fontFamily, fontSize: 13 },
+  card: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 },
+  h1: { fontSize: 16, fontWeight: 700, margin: 0, color: C.textStrong },
   h2: { fontSize: 15, margin: '0 0 12px', color: C.textStrong },
+  // Number boxes, the same size as the POS: spread tile on the box, tileLabel and tileValue inside it.
+  tile: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: '10px 14px' },
+  tileLabel: { fontSize: 12, color: C.sub },
+  tileValue: { fontSize: 20, fontWeight: 800, lineHeight: 1.2, marginTop: 2 },
   sub: { color: C.sub, fontSize: 12 },
   label: { display: 'block', fontSize: 11, fontWeight: 700, color: C.sub, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 4 },
   input: { width: '100%', boxSizing: 'border-box', padding: '8px 10px', border: `1px solid ${C.border}`, borderRadius: 8, background: C.surface, color: C.text, fontSize: 13 },

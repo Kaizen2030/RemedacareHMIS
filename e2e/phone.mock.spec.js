@@ -12,6 +12,8 @@ const ROUTES = ['/dashboard', '/patients', '/appointments', '/consultation', '/c
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
+const pack = (color) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 60"><rect x="4" y="16" width="52" height="28" rx="3" fill="${color}"/><rect x="4" y="34" width="52" height="5" fill="#fff"/></svg>`)}`
+
 // Two patients: Wanjiru waiting at pharmacy for Amoxicillin (out of stock), Otieno already dispensed.
 const ago = m => new Date(Date.now() - m * 60000).toISOString()
 function seed(db) {
@@ -34,8 +36,8 @@ function seed(db) {
     { id: 'rx2', hospital_id: HOSPITAL_ID, patient_id: 'p2', visit_id: 'v2', drug_name: 'Paracetamol 500mg', generic_name: 'Paracetamol', quantity: 10, status: 'Released', dispensed_by: 'Amina', created_at: ago(90) },
   ])
   db.seed('pharmacy_inventory', [
-    { id: 'i1', hospital_id: HOSPITAL_ID, drug_name: 'Amoxicillin 500mg', generic_name: 'Amoxicillin', category: 'Antibiotic', quantity_in_stock: 0, selling_price: 10 },
-    { id: 'i2', hospital_id: HOSPITAL_ID, drug_name: 'Amoxil 500mg', generic_name: 'Amoxicillin', category: 'Antibiotic', quantity_in_stock: 40, selling_price: 14 },
+    { id: 'i1', hospital_id: HOSPITAL_ID, drug_name: 'Amoxicillin 500mg', generic_name: 'Amoxicillin', category: 'Antibiotic', quantity_in_stock: 0, selling_price: 10, image_url: pack('#B42318') },
+    { id: 'i2', hospital_id: HOSPITAL_ID, drug_name: 'Amoxil 500mg', generic_name: 'Amoxicillin', category: 'Antibiotic', quantity_in_stock: 40, selling_price: 14, image_url: pack('#175CD3') },
     { id: 'i3', hospital_id: HOSPITAL_ID, drug_name: 'Azithromycin 500mg', generic_name: 'Azithromycin', category: 'Antibiotic', quantity_in_stock: 12, selling_price: 50 },
     { id: 'i4', hospital_id: HOSPITAL_ID, drug_name: 'Paracetamol 500mg', generic_name: 'Paracetamol', category: 'Analgesic', quantity_in_stock: 200, selling_price: 2 },
   ])
@@ -188,13 +190,18 @@ test.describe('phone layout', () => {
     await expect(list.getByText('34y · F · 62 kg · 165 cm')).toBeVisible()
     await expect(list.getByText(/#P-0042 · Dr\. Mutua/)).toBeVisible()
     await expect(list.getByText(/Waiting 4\d min/)).toBeVisible()
+    // The packs are in the queue; a tap on the photo in the prescription shows it large.
+    await expect(list.getByRole('img', { name: 'Amoxicillin 500mg', exact: true })).toBeVisible()
     await list.getByRole('button', { name: 'View' }).click()
+    await page.getByRole('button', { name: 'Enlarge photo of Amoxicillin 500mg' }).click()
+    await expect(page.getByRole('dialog', { name: 'Photo of Amoxicillin 500mg' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     const summary = page.getByRole('region', { name: 'Clinical summary' })
     await expect(summary).toContainText('J03.9 Acute tonsillitis')
     await expect(summary).toContainText('Sore throat and fever')
     await expect(summary).toContainText('Penicillin')
-    await summary.getByRole('button', { name: /History: 1 earlier visit/ }).click()
-    await expect(summary).toContainText('Uncomplicated malaria')
+    await expect(summary.getByRole('region', { name: 'Patient timeline' })).toContainText('Uncomplicated malaria')
     // Penicillin allergy: the amoxicillin line warns, and approving it needs a confirmation.
     await expect(page.getByRole('alert').filter({ hasText: /Amoxicillin 500mg: patient allergy recorded/ })).toBeVisible()
     await page.getByRole('button', { name: 'Approve', exact: true }).click()
@@ -207,10 +214,20 @@ test.describe('phone layout', () => {
     await expect(dialog.getByRole('button', { name: /Amoxicillin 500mg/ })).toHaveCount(0) // the missing one is not offered
     await dialog.getByRole('button', { name: /Amoxil 500mg/ }).click()
     await expect(dialog.getByRole('alert')).toContainText('Penicillin')
+    await expect(dialog.getByLabel('Prescribed and replacement').locator('img')).toHaveCount(2)
+    // The allergy warning makes a note compulsory; the dose can be changed with the drug.
+    await expect(dialog.getByRole('button', { name: 'Add a note' })).toBeDisabled()
+    await dialog.getByLabel('Note (needed)').fill('Dr Mutua confirmed, past rash was not an allergy')
+    await dialog.getByLabel('Frequency').fill('BD')
+    await dialog.getByLabel('Quantity').fill('10')
     await dialog.getByRole('button', { name: 'Use Amoxil 500mg' }).click()
     await expect(dialog).toHaveCount(0)
-    expect(db.tables.prescriptions.find(rx => rx.id === 'rx1')).toMatchObject({ drug_name: 'Amoxil 500mg', status: 'Pending' })
-    await expect(page.getByText('Substitute for Amoxicillin 500mg · Out of stock')).toBeVisible()
+    expect(db.tables.prescriptions.find(rx => rx.id === 'rx1')).toMatchObject({ drug_name: 'Amoxil 500mg', status: 'Pending', frequency: 'BD', quantity: 10 })
+    expect(db.tables.prescriptions.find(rx => rx.id === 'rx1').instructions).toContain('was 1 cap TDS 5 days qty 15')
+    await expect(page.getByText(/Substitute for Amoxicillin 500mg · Out of stock: Dr Mutua confirmed.* · by Peter Kiprop/)).toBeVisible()
+    // Ward medicines and the full prescription list open in the same screen.
+    await page.getByRole('button', { name: 'Wards & all prescriptions' }).click()
+    await expect(page.getByText(/All Prescriptions/).first()).toBeVisible()
   })
 
   test('library: pathways, guides and references in one place; search finds related items, long lists stay short', async ({ page }) => {

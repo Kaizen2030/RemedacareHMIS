@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import { useNarrow } from '../../ui'
 import PharmacyPatientHistory from './PharmacyPatientHistory'
+import { DrugPhotoStack } from '../../components/DrugPhoto'
 
 const lineStatus = rx => rx.status || (rx.dispensed_by || rx.dispensed_at ? 'Released' : 'Pending')
 
@@ -86,6 +87,7 @@ export default function PharmacyDispenseQueue({
     />
     </>
   )
+  const packs = group => <DrugPhotoStack drugs={group.drugs.map(rx => ({ id: rx.id, name: rx.drug_name, item: getRxMeta(rx).stockItem }))} />
   const viewButton = group => (
     <button
       type="button"
@@ -160,6 +162,7 @@ export default function PharmacyDispenseQueue({
                       <div>#{group.patientNumber || group.visitNumber || '—'}{group.doctor ? ` · Dr. ${group.doctor}` : ''}</div>
                       <div style={{ marginTop: '2px', color: waitColor(wait, C), fontWeight: 700 }}>{wait === null ? 'Done' : `Waiting ${formatWait(wait)}`}</div>
                     </div>
+                    {packs(group)}
                     {viewButton(group)}
                   </div>
                 </div>
@@ -172,7 +175,7 @@ export default function PharmacyDispenseQueue({
             <table style={css.table} aria-label="Pharmacy patients">
               <thead>
                 <tr>
-                  {['Name', 'Age', 'Sex', 'Weight', 'Height', 'Track no.', 'Ordered by', 'Waiting', 'Status', ''].map(head => <th key={head || 'action'} style={css.th}>{head}</th>)}
+                  {['Name', 'Age', 'Sex', 'Weight', 'Height', 'Track no.', 'Ordered by', 'Drugs', 'Waiting', 'Status', ''].map(head => <th key={head || 'action'} style={css.th}>{head}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -189,12 +192,13 @@ export default function PharmacyDispenseQueue({
                       <td style={css.td}>{num(group.latestVitals?.height_cm, 'cm')}</td>
                       <td style={{ ...css.td, whiteSpace: 'nowrap' }}>{group.patientNumber || group.visitNumber || '—'}</td>
                       <td style={css.td}>{group.doctor ? `Dr. ${group.doctor}` : (group.requestingDepartment || '—')}</td>
+                      <td style={{ ...css.td, whiteSpace: 'nowrap' }}>{packs(group)}</td>
                       <td style={{ ...css.td, whiteSpace: 'nowrap', fontWeight: 700, color: waitColor(wait, C) }}>{formatWait(wait)}</td>
                       <td style={css.td}><Badge color={status.color} label={status.label} /></td>
                       <td style={{ ...css.td, textAlign: 'right' }}>{viewButton(group)}</td>
                     </tr>
                     {expandedGroups[group.key] && (
-                      <tr><td colSpan={10} style={{ ...css.td, background: '#F7FBF9', padding: '12px' }}>{card(group)}</td></tr>
+                      <tr><td colSpan={11} style={{ ...css.td, background: '#F7FBF9', padding: '12px' }}>{card(group)}</td></tr>
                     )}
                   </Fragment>
                 ))}

@@ -1,3 +1,4 @@
+import { readSubstitution } from '../utils/substitution'
 import { useEffect, useState, useMemo, useCallback } from 'react'
 import supabase from '../supabase'
 import { useHospital } from '../context'
@@ -343,6 +344,7 @@ function PatientRxCard({ group, selectedRx, onSelect }) {
                     {rx.duration  && <span>📅 {rx.duration}</span>}
                     {rx.quantity  && <span>📦 {rx.quantity}</span>}
                   </div>
+                  {readSubstitution(rx) && <div style={{ fontSize: 11, color: '#1565C0', fontWeight: 600, marginTop: 3 }}>Substitute for {readSubstitution(rx).from} · {readSubstitution(rx).reason}</div>}
                 </div>
                 <Pill bg={sm.bg} color={sm.color}>{sm.icon} {status}</Pill>
               </div>
@@ -555,7 +557,7 @@ function VitalsHistoryModal({ adm, history, onClose }) {
 // ════════════════════════════════════════════════════════════════════════════════
 // Main component
 // ════════════════════════════════════════════════════════════════════════════════
-export default function Prescriptions() {
+export default function Prescriptions({ embedded = false }) {
   const { hospitalId } = useHospital()
 
   const [tab,     setTab]     = useState('inpatient')
@@ -967,7 +969,7 @@ export default function Prescriptions() {
   )
 
   return (
-    <div style={s.page}>
+    <div style={embedded ? { ...s.page, padding: 0, minHeight: 0, overflowY: 'visible', background: 'transparent' } : s.page}>
       <style>{`
         @keyframes spin    { to { transform: rotate(360deg) } }
         @keyframes fadeIn  { from { opacity:0;transform:translateY(8px) } to { opacity:1;transform:translateY(0) } }
@@ -977,7 +979,7 @@ export default function Prescriptions() {
       {/* Header */}
       <div style={s.header}>
         <div>
-          <h1 style={s.title}>💊 Prescriptions &amp; Inpatient Care</h1>
+          {!embedded && <h1 style={s.title}>Prescriptions &amp; Inpatient Care</h1>}
           <p style={s.subtitle}>
             {admissions.length} active inpatient{admissions.length !== 1 ? 's' : ''}
             {criticalCount > 0 && <span style={{ color: '#A32D2D', fontWeight: 700 }}> · 🚨 {criticalCount} critical</span>}
@@ -1120,6 +1122,7 @@ export default function Prescriptions() {
               )}
               {[
                 ['Drug',          selectedRx.drug_name],
+                ...(readSubstitution(selectedRx) ? [['Prescribed as', readSubstitution(selectedRx).from], ['Why changed', readSubstitution(selectedRx).reason]] : []),
                 ['Dosage',        selectedRx.dosage    || '—'],
                 ['Frequency',     selectedRx.frequency || '—'],
                 ['Duration',      selectedRx.duration  || '—'],

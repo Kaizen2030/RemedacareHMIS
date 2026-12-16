@@ -191,9 +191,9 @@ export default function ChronicDisease() {
               ['To trace', totals.tracing, 'open tracing tasks', C.danger, () => setTab('tracing')],
               ['Refills this week', totals.refills, 'drugs running out', '#175CD3', () => { setFilter({ status: 'active', control: '', due: 'refill' }); setTab('registry') }],
             ].map(([label, value, sub, color, go]) => (
-              <button key={label} type="button" onClick={go} style={{ ...s.card, textAlign: 'left', cursor: 'pointer' }}>
-                <div style={s.label}>{label}</div>
-                <div style={{ fontSize: 26, fontWeight: 800, color }}>{value}</div>
+              <button key={label} type="button" onClick={go} style={{ ...s.tile, textAlign: 'left', cursor: 'pointer' }}>
+                <div style={s.tileLabel}>{label}</div>
+                <div style={{ ...s.tileValue, color }}>{value}</div>
                 <div style={s.sub}>{sub}</div>
               </button>
             ))}

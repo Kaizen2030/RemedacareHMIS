@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { canPerformAction } from '../../access'
 import supabase from '../../supabase'
 import { fetchAll } from '../../utils/fetchAll'
@@ -6,7 +6,6 @@ import { useHospital } from '../../context'
 import useStaff from '../../hooks/useStaff'
 import { resolveDrug, matchesDrugSearch, normalizeDrugText } from '../../utils/pharmacy'
 import { validatePrescriptionPpb } from '../../utils/ppbCatalogue'
-import PatientWorkflowCard from '../../components/PatientWorkflowCard'
 import { executeWithFallback, omitKeys } from '../../utils/dbCompat'
 import { broadcastAntibiogramUpdated, broadcastPrescriptionsChanged, broadcastStewardshipChanged, broadcastWorkflowChanged } from '../../utils/workflowEvents'
 import { buildWorkflowInvoiceNote, createServiceLine, parseWorkflowInvoiceNote, SERVICE_SOURCES, stringifyServiceLines } from '../../utils/workflowBilling'
@@ -19,6 +18,8 @@ import { formatKenyanPhoneForWhatsApp, getDrugCounselling } from '../../utils/ph
 import { colors as C, typography } from '../../theme'
 import PharmacyDispenseQueue from './PharmacyDispenseQueue'
 import PharmacyPOS from './PharmacyPOS'
+import DrugPhoto from '../../components/DrugPhoto'
+import { needsSubstitutionNote, readSubstitution, SUBSTITUTE_REASONS, substitutionLine } from '../../utils/substitution'
 import PharmacyStockPanel from './PharmacyStockPanel'
 import { notifySentToCashier, unpaidInvoiceFields } from '../../utils/payments/invoices'
 import { buildQuoteMap, checkPaidQuoteMatches, findQuoteFor, QUOTE_NOTE_PATTERN, QUOTE_PREFIX, quoteState } from '../../utils/pharmacyQuotes'
@@ -26,6 +27,9 @@ import { loadHospitalInteractions, pharmacyCdsAlerts, runCds } from '../../utils
 import { notifyError, notifyFromLegacyAlert, notifyInfo, notifySuccess, notifyWarning } from '../../notifications'
 import { openConfirmDialog } from '../../confirmDialog'
 import { controlledShortfalls, fefoIssue, recordControlledIssues } from '../../utils/pharmacyDispense'
+
+// Ward medicines and the full prescription list, opened inside Pharmacy so the pharmacist works in one screen.
+const Prescriptions = lazy(() => import('../Prescriptions'))
 
 const PAYMENT_OPTIONS = [
   'Cash',
@@ -55,29 +59,29 @@ const PHARMACY_QUEUE_VISIT_STATUSES = ['Prescription', 'Pharmacy', 'Admission Re
 
 const css = {
   page: { minHeight: '100vh', background: C.bg, color: C.text, fontFamily: typography.fontFamily },
-  wrap: { padding: '20px 24px', maxWidth: '1480px', margin: '0 auto' },
-  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '14px', marginBottom: '16px', flexWrap: 'wrap' },
-  title: { fontSize: '20px', fontWeight: 800, margin: 0, letterSpacing: '-0.02em' },
+  wrap: { padding: '14px 18px', maxWidth: '1480px', margin: '0 auto' },
+  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '12px', flexWrap: 'wrap' },
+  title: { fontSize: '16px', fontWeight: 700, margin: 0, letterSpacing: '-0.02em' },
   subtitle: { fontSize: '12px', color: C.sub, margin: '4px 0 0' },
   toolbar: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '16px' },
-  input: { width: '100%', boxSizing: 'border-box', padding: '9px 11px', border: `1px solid ${C.border}`, borderRadius: '8px', background: C.surface, fontSize: '13px', color: C.text, outline: 'none' },
-  select: { padding: '9px 11px', border: `1px solid ${C.border}`, borderRadius: '8px', background: C.surface, fontSize: '13px', color: C.text, outline: 'none' },
-  btn: { border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 700, fontSize: '12px', padding: '9px 14px' },
+  input: { width: '100%', boxSizing: 'border-box', padding: '7px 10px', border: `1px solid ${C.border}`, borderRadius: '8px', background: C.surface, fontSize: '13px', color: C.text, outline: 'none' },
+  select: { padding: '7px 10px', border: `1px solid ${C.border}`, borderRadius: '8px', background: C.surface, fontSize: '13px', color: C.text, outline: 'none' },
+  btn: { border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '12.5px', padding: '7px 12px' },
   btnPri: { background: C.primary, color: '#fff' },
   btnGhost: { background: C.surface, color: C.text, border: `1px solid ${C.border}` },
   btnBlue: { background: C.blue, color: '#fff' },
   btnDanger: { background: C.dangerL, color: C.danger },
   btnSoft: { background: C.primaryL, color: C.primary },
   card: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: '14px' },
-  statsRow: { display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: '12px', marginBottom: '16px' },
-  stat: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: '14px', padding: '16px' },
-  statLabel: { fontSize: '11px', color: C.sub, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em' },
-  statValue: { fontSize: '28px', fontWeight: 800, lineHeight: 1.1, marginTop: '4px' },
-  statSub: { fontSize: '12px', color: C.sub, marginTop: '6px' },
-  banner: { background: C.bgAlt, border: `1px solid ${C.border}`, borderRadius: '8px', padding: '14px 16px', marginBottom: '16px', display: 'flex', gap: '18px', alignItems: 'center', flexWrap: 'wrap' },
-  chips: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' },
-  chip: { padding: '6px 14px', borderRadius: '999px', border: `1px solid ${C.border}`, background: C.surface, color: C.sub, cursor: 'pointer', fontSize: '12px', fontWeight: 700 },
-  chipActive: { background: C.primary, color: '#fff', borderColor: C.primary },
+  statsRow: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 230px))', gap: '10px', marginBottom: '14px' },
+  stat: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', padding: '10px 14px' },
+  statLabel: { fontSize: '12px', color: C.sub, fontWeight: 500 },
+  statValue: { fontSize: '20px', fontWeight: 800, lineHeight: 1.2, marginTop: '2px' },
+  statSub: { fontSize: '11px', color: C.sub, marginTop: '2px' },
+  banner: { background: C.bgAlt, border: `1px solid ${C.border}`, borderRadius: '8px', padding: '8px 12px', marginBottom: '12px', display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap' },
+  chips: { display: 'flex', gap: '6px', flexWrap: 'wrap' },
+  chip: { padding: '5px 11px', borderRadius: '999px', border: `1px solid ${C.border}`, background: C.surface, color: C.sub, cursor: 'pointer', fontSize: '12px', fontWeight: 700 },
+  chipActive: { background: C.primary, color: '#fff', border: `1px solid ${C.primary}` },
   groupList: { display: 'flex', flexDirection: 'column', gap: '12px' },
   overlay: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px', zIndex: 999 },
   modal: { width: '720px', maxWidth: '96vw', maxHeight: '90vh', overflowY: 'auto', background: C.surface, borderRadius: '18px', boxShadow: '0 28px 80px rgba(15,23,42,.28)', padding: '22px' },
@@ -86,8 +90,8 @@ const css = {
   row2: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' },
   label: { fontSize: '11px', color: C.sub, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em', marginBottom: '6px', display: 'block' },
   table: { width: '100%', borderCollapse: 'collapse' },
-  th: { padding: '10px 12px', textAlign: 'left', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '.05em', color: C.sub, borderBottom: `1px solid ${C.border}`, background: '#FAFBFD' },
-  td: { padding: '10px 12px', borderBottom: `1px solid ${C.border}`, fontSize: '13px', verticalAlign: 'top' },
+  th: { padding: '8px 10px', textAlign: 'left', fontSize: '11px', textTransform: 'uppercase', letterSpacing: '.05em', color: C.sub, borderBottom: `1px solid ${C.border}`, background: '#FAFBFD' },
+  td: { padding: '8px 10px', borderBottom: `1px solid ${C.border}`, fontSize: '13px', verticalAlign: 'top' },
 }
 
 function formatKES(value) {
@@ -820,12 +824,6 @@ function ReceiptModal({ invoice, hospitalName, onClose }) {
   )
 }
 
-// "Substituted Amoxicillin 500mg → Amoxil 500mg (Out of stock) by …" in the line's notes.
-function substitutionNote(rx) {
-  const match = String(rx.notes || '').match(/Substituted (.+?) → (.+?) \(([^)]*)\)/)
-  return match ? { from: match[1], to: match[2], reason: match[3] } : null
-}
-
 // Allergy alerts (drug classes and cross-reactions included) for each line, by prescription id.
 function allergyAlertsByRx(group) {
   const items = (group?.drugs || []).map(rx => ({ rx, inventoryItem: null }))
@@ -839,7 +837,7 @@ function allergyAlertsByRx(group) {
 
 function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, onApprove, onReject, onRelease, onSubstitute, allergyAlerts = [] }) {
   const status = getRxStatus(rx)
-  const swapped = substitutionNote(rx)
+  const swapped = readSubstitution(rx)
   const canSwap = onSubstitute && (status === 'Pending' || (status === 'Approved' && !meta.quote))
   const ageMeta = getPrescriptionAgeMeta(rx.created_at)
   const statusMeta = {
@@ -852,7 +850,8 @@ function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, 
   return (
     <div style={{ padding: '12px 14px', border: `1px solid ${C.border}`, borderRadius: '12px', background: '#FBFCFE' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: '220px' }}>
+        <DrugPhoto item={meta.stockItem} name={rx.drug_name} size={60} />
+        <div style={{ flex: 1, minWidth: '190px' }}>
           <div style={{ fontSize: '14px', fontWeight: 800, marginBottom: '4px' }}>{rx.drug_name}</div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', fontSize: '12px', color: C.sub }}>
             {rx.dosage && <span>{rx.dosage}</span>}
@@ -879,7 +878,7 @@ function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, 
           )}
           {swapped && (
             <div style={{ marginTop: '8px', fontSize: '12px', color: C.blue, fontWeight: 600 }}>
-              Substitute for {swapped.from} · {swapped.reason}
+              Substitute for {swapped.from} · {swapped.reason}{swapped.by ? ` · by ${swapped.by}` : ''}
             </div>
           )}
           {(rx.approved_by || rx.dispensed_by || rx.reject_reason) && (
@@ -896,7 +895,7 @@ function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, 
             <button
               style={{ ...css.btn, ...css.btnGhost }}
               disabled={actionBusy || !canApprovePrescription}
-              title={!canApprovePrescription ? 'Only pharmacists can substitute drugs' : 'Give a different drug when this one is not available'}
+              title={!canApprovePrescription ? 'Only pharmacists can substitute drugs' : 'Give a different drug and record why'}
               onClick={() => onSubstitute(rx)}
             >
               Substitute
@@ -1034,7 +1033,7 @@ function PatientGroupCard({
 
           <div style={{ minWidth: '220px', textAlign: 'right' }}>
             <div style={{ fontSize: '11px', color: C.sub, textTransform: 'uppercase', fontWeight: 700 }}>Estimated Total</div>
-            <div style={{ fontSize: '24px', fontWeight: 800, marginTop: '4px' }}>{formatKES(totalAmount)}</div>
+            <div style={{ fontSize: '18px', fontWeight: 800, marginTop: '2px' }}>{formatKES(totalAmount)}</div>
             <div style={{ fontSize: '12px', color: C.sub, marginTop: '6px' }}>
               Ready now {formatKES(approvedAmount)} | Released {formatKES(releasedAmount)}
             </div>
@@ -1043,7 +1042,7 @@ function PatientGroupCard({
 
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', flexWrap: 'wrap', marginTop: '16px' }}>
           <div style={{ fontSize: '12px', color: C.sub }}>
-            {group.drugs.length} prescription line{group.drugs.length !== 1 ? 's' : ''}. Filters decide which cards appear, but each card keeps the full patient story.
+            {group.drugs.length} prescription line{group.drugs.length !== 1 ? 's' : ''}.
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
             {pendingDrugs.length > 0 && (
@@ -1077,35 +1076,6 @@ function PatientGroupCard({
 
       {expanded && (
         <div style={{ padding: '0 16px 16px', borderTop: `1px solid ${C.border}`, background: '#FCFDFE' }}>
-          <div style={{ marginTop: '14px' }}>
-            <PatientWorkflowCard
-              patientName={group.patientName}
-              patient={{
-                age: group.age,
-                gender: group.gender,
-                phone: group.phone,
-                blood_group: group.bloodGroup,
-                allergies: group.allergies,
-                chronic_conditions: group.chronicConditions,
-              }}
-              visit={{
-                visitNumber: group.visitNumber,
-                visitType: group.visitType,
-                doctor: group.doctor,
-                speciality: group.speciality,
-                chiefComplaint: group.chiefComplaint,
-                ward: group.ward,
-                bedNo: group.bedNo,
-              }}
-              latestVitals={group.latestVitals}
-              badges={[
-                ...(group.visitStatus ? [{ label: group.visitStatus, bg: '#F3F4F6', color: '#6B7280' }] : []),
-                ...(group.allergies ? [{ label: 'Allergy noted', bg: C.dangerL, color: C.danger }] : []),
-              ]}
-              accentColor={counts.Pending ? C.warn : counts.Approved ? C.blue : counts.Released ? C.success : C.danger}
-            />
-          </div>
-
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '14px' }}>
             {group.drugs.map(rx => (
               <RxRow
@@ -1129,15 +1099,15 @@ function PatientGroupCard({
   )
 }
 
-const SUBSTITUTE_REASONS = ['Out of stock', 'Not stocked here', 'Cheaper option', 'Patient request', 'Other']
-
 // Pick another drug from stock when the prescribed one is missing. Same generic first, then same class.
 function SubstituteModal({ rx, group, inventory, busy, onClose, onSave }) {
   const [search, setSearch] = useState('')
   const [pickId, setPickId] = useState(null)
-  const [reason, setReason] = useState('Out of stock')
   const [note, setNote] = useState('')
-  const current = inventory.find(item => normalizeDrugText(item.drug_name) === normalizeDrugText(rx.drug_name)) || null
+  const [dose, setDose] = useState({ dosage: rx.dosage || '', frequency: rx.frequency || '', duration: rx.duration || '', quantity: String(rx.quantity || 1) })
+  const current = resolveDrug(rx.drug_name, inventory).item
+  const inStock = Number(current?.quantity_in_stock || 0) >= Number(rx.quantity || 1)
+  const [reason, setReason] = useState(current ? (inStock ? '' : 'Out of stock') : 'Not stocked here')
   const generic = normalizeDrugText(rx.generic_name || current?.generic_name || '')
   const firstWord = normalizeDrugText(rx.drug_name).split(' ')[0] || ''
   const options = useMemo(() => {
@@ -1159,13 +1129,16 @@ function SubstituteModal({ rx, group, inventory, busy, onClose, onSave }) {
   // Same safety checks as release: allergy (with drug classes, so penicillin catches amoxicillin), age, pregnancy.
   const safety = useMemo(() => {
     if (!pick) return []
-    const alerts = runCds({ rows: [{ drug_name: [pick.drug_name, pick.generic_name].filter(Boolean).join(' '), dosage: rx.dosage, frequency: rx.frequency }], patient: { allergies: group?.allergies, age: group?.age, gender: group?.gender } })
+    const alerts = runCds({ rows: [{ drug_name: [pick.drug_name, pick.generic_name].filter(Boolean).join(' '), dosage: dose.dosage, frequency: dose.frequency }], activeMeds: (group?.drugs || []).filter(other => other.id !== rx.id && getRxStatus(other) !== 'Rejected').map(other => other.drug_name), patient: { weight_kg: group?.latestVitals?.weight_kg, allergies: group?.allergies, age: group?.age, gender: group?.gender } })
       .filter(alert => alert.severity !== 'info')
     if (!alerts.some(alert => alert.rule.startsWith('allergy')) && group?.allergies && matchesAllergyDrug(group.allergies, pick.drug_name, pick.generic_name)) {
       alerts.unshift({ rule: 'allergy', severity: 'danger', message: `Patient allergy recorded: ${group.allergies}` })
     }
     return alerts
-  }, [group?.age, group?.allergies, group?.gender, pick, rx.dosage, rx.frequency])
+  }, [dose.dosage, dose.frequency, group, pick, rx.id])
+  const quantity = Number(dose.quantity)
+  const noteNeeded = needsSubstitutionNote(reason, safety.some(alert => alert.severity === 'danger'))
+  const missing = !pick ? 'Pick a drug' : !reason ? 'Choose a reason' : !(quantity > 0) ? 'Enter the quantity' : noteNeeded && !note.trim() ? 'Add a note' : ''
 
   return (
     <div style={css.overlay} role="dialog" aria-modal="true" aria-label="Substitute drug">
@@ -1193,7 +1166,8 @@ function SubstituteModal({ rx, group, inventory, busy, onClose, onSave }) {
               style={{ textAlign: 'left', display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'center', padding: '10px 12px', borderRadius: '10px', cursor: 'pointer',
                 border: `1px solid ${pickId === item.id ? C.primary : C.border}`, background: pickId === item.id ? C.primaryL : C.surface, color: C.text }}
             >
-              <span style={{ minWidth: 0 }}>
+              <DrugPhoto item={item} size={42} zoom={false} />
+              <span style={{ minWidth: 0, flex: 1 }}>
                 <span style={{ display: 'block', fontWeight: 700, fontSize: '13px' }}>{item.drug_name}{item.strength ? ` ${item.strength}` : ''}</span>
                 <span style={{ display: 'block', fontSize: '11px', color: C.sub }}>{[item.generic_name, item.dosage_form, score >= 4 ? 'same generic' : null].filter(Boolean).join(' · ')}</span>
               </span>
@@ -1202,15 +1176,34 @@ function SubstituteModal({ rx, group, inventory, busy, onClose, onSave }) {
           ))}
         </div>
 
+        {pick && (
+          <div aria-label="Prescribed and replacement" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '14px', marginTop: '12px', fontSize: '12px', fontWeight: 700, textAlign: 'center' }}>
+            <div style={{ flex: 1, minWidth: 0 }}><DrugPhoto item={current} name={rx.drug_name} size={72} style={{ margin: '0 auto 4px', opacity: 0.55 }} /><span style={{ color: C.sub, textDecoration: 'line-through' }}>{rx.drug_name}</span></div>
+            <span aria-hidden="true" style={{ fontSize: '20px', color: C.primary }}>→</span>
+            <div style={{ flex: 1, minWidth: 0 }}><DrugPhoto item={pick} size={72} style={{ margin: '0 auto 4px', borderColor: C.primary }} /><span>{pick.drug_name}</span></div>
+          </div>
+        )}
+        {pick && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '8px', marginTop: '12px' }}>
+            {[['dosage', 'Dose'], ['frequency', 'Frequency'], ['duration', 'Duration'], ['quantity', 'Quantity']].map(([key, label]) => (
+              <div key={key}>
+                <label style={css.label} htmlFor={`sub-${key}`}>{label}</label>
+                <input id={`sub-${key}`} style={css.input} inputMode={key === 'quantity' ? 'numeric' : undefined} value={dose[key]} onChange={event => setDose(prev => ({ ...prev, [key]: event.target.value }))} />
+              </div>
+            ))}
+          </div>
+        )}
+
         <div style={{ ...css.row2, marginTop: '12px' }}>
           <div>
             <label style={css.label} htmlFor="sub-reason">Reason</label>
             <select id="sub-reason" style={{ ...css.select, width: '100%' }} value={reason} onChange={event => setReason(event.target.value)}>
-              {SUBSTITUTE_REASONS.map(item => <option key={item}>{item}</option>)}
+              <option value="">Choose a reason</option>
+              {SUBSTITUTE_REASONS.map(item => <option key={item.label}>{item.label}</option>)}
             </select>
           </div>
           <div>
-            <label style={css.label} htmlFor="sub-note">Note (optional)</label>
+            <label style={css.label} htmlFor="sub-note">{noteNeeded ? 'Note (needed)' : 'Note (optional)'}</label>
             <input id="sub-note" style={css.input} value={note} onChange={event => setNote(event.target.value)} placeholder="e.g. prescriber agreed" />
           </div>
         </div>
@@ -1222,8 +1215,8 @@ function SubstituteModal({ rx, group, inventory, busy, onClose, onSave }) {
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '16px' }}>
           <button style={{ ...css.btn, ...css.btnGhost }} onClick={onClose} disabled={busy}>Cancel</button>
-          <button style={{ ...css.btn, ...css.btnPri, ...(pick ? {} : { opacity: 0.5, cursor: 'not-allowed' }) }} disabled={!pick || busy} onClick={() => onSave({ rx, item: pick, reason, note: note.trim() })}>
-            {busy ? 'Saving...' : pick ? `Use ${pick.drug_name}` : 'Pick a drug'}
+          <button style={{ ...css.btn, ...css.btnPri, ...(missing ? { opacity: 0.5, cursor: 'not-allowed' } : {}) }} disabled={!!missing || busy} onClick={() => onSave({ rx, item: pick, reason, note: note.trim(), dose: { dosage: dose.dosage.trim() || null, frequency: dose.frequency.trim() || null, duration: dose.duration.trim() || null, quantity } })}>
+            {busy ? 'Saving...' : missing || `Use ${pick.drug_name}`}
           </button>
         </div>
       </div>
@@ -1262,6 +1255,7 @@ export default function Pharmacy() {
   const [stewardshipModal, setStewardshipModal] = useState(null)
   const [stewardshipSaving, setStewardshipSaving] = useState(false)
   const [substituteModal, setSubstituteModal] = useState(null)
+  const [view, setView] = useState('dispense')
 
   const pharmacyStaff = useMemo(() => {
     const onDutyIds = new Set(availableStaff.filter(isPharmacyStaffMember).map(member => member.id))
@@ -1334,7 +1328,7 @@ export default function Pharmacy() {
       const [rxResult, stockResult, batchResult, ledgerResult, invoiceResult, purchaseOrdersResult] = await Promise.all([
         supabase.from('prescriptions').select('*').eq('hospital_id', hospitalId).in('status', ['Pending', 'Approved', 'Released', 'Rejected']).order('created_at', { ascending: false }),
         executeWithFallback(
-          () => fetchAll(() => supabase.from('pharmacy_inventory').select('id, drug_name, generic_name, category, dosage_form, strength, quantity_in_stock, reorder_level, selling_price, unit_cost, expiry_date, supplier, location').eq('hospital_id', hospitalId).order('drug_name').order('id')),
+          () => fetchAll(() => supabase.from('pharmacy_inventory').select('id, drug_name, generic_name, category, dosage_form, strength, quantity_in_stock, reorder_level, selling_price, unit_cost, expiry_date, supplier, location, image_url').eq('hospital_id', hospitalId).order('drug_name').order('id')),
           async () => fetchAll(() => supabase.from('pharmacy_inventory').select('*').eq('hospital_id', hospitalId).order('drug_name').order('id')),
         ),
         executeWithFallback(
@@ -2704,17 +2698,20 @@ export default function Pharmacy() {
     }
   }
 
-  // The prescribed drug is missing: give another one from stock. The line keeps its dose and quantity; the swap,
-  // reason and pharmacist go into the line's notes and the audit log.
-  async function handleSubstitute({ rx, item, reason, note }) {
+  // Give another drug from stock. What was prescribed, the reason and the pharmacist stay on the line and in the audit log.
+  async function handleSubstitute({ rx, item, reason, note, dose }) {
     if (!canApprovePrescription) { notifyWarning('Only pharmacists can substitute drugs.'); return }
     const who = pharmacistName.trim() || 'Pharmacist'
-    const line = `Substituted ${rx.drug_name} → ${item.drug_name} (${reason}${note ? `: ${note.replace(/[()]/g, '')}` : ''}) by ${who} ${new Date().toLocaleString('en-KE')}`
-    const payload = { drug_name: item.drug_name, generic_name: item.generic_name || null, notes: [rx.notes, line].filter(Boolean).join('\n') }
+    const doseText = row => [row.dosage, row.frequency, row.duration, `qty ${row.quantity || 1}`].filter(Boolean).join(' ')
+    const line = substitutionLine({ from: rx.drug_name, to: item.drug_name, reason, note, by: who, oldDose: doseText(rx) === doseText(dose) ? '' : doseText(rx) })
+    const change = { drug_name: item.drug_name, ...dose }
+    const payload = { ...change, instructions: [rx.instructions, line].filter(Boolean).join('\n') }
+    // Cleared separately: the old generic must not stay on the new drug, and some databases have no such column.
+    if ('generic_name' in rx) payload.generic_name = item.generic_name || null
     setActionBusy(true)
     const { error } = await executeWithFallback(
       () => supabase.from('prescriptions').update(payload).eq('id', rx.id).eq('hospital_id', hospitalId),
-      async () => supabase.from('prescriptions').update(omitKeys(payload, ['generic_name', 'notes'])).eq('id', rx.id).eq('hospital_id', hospitalId),
+      async () => supabase.from('prescriptions').update({ ...change, notes: [rx.notes, line].filter(Boolean).join('\n') }).eq('id', rx.id).eq('hospital_id', hospitalId),
     )
     setActionBusy(false)
     if (error) { notifyError(`Could not substitute: ${error.message}`); return }
@@ -2724,7 +2721,7 @@ export default function Pharmacy() {
       action: 'drug_substituted',
       targetTable: 'prescriptions',
       targetId: rx.id,
-      details: { from: rx.drug_name, to: item.drug_name, reason, note, pharmacist: who, patient: rx.patients?.full_name || null },
+      details: { from: rx.drug_name, to: item.drug_name, reason, note, dose_before: doseText(rx), dose_after: doseText(dose), pharmacist: who, patient: rx.patients?.full_name || null },
     })
     setSubstituteModal(null)
     notifySuccess(`${rx.drug_name} replaced with ${item.drug_name}.`)
@@ -2739,6 +2736,14 @@ export default function Pharmacy() {
   return (
     <div style={css.page}>
       <div style={css.wrap}>
+        <div role="group" aria-label="Pharmacy view" style={{ ...css.chips, marginBottom: '10px' }}>
+          {[['dispense', 'Dispense'], ['wards', 'Wards & all prescriptions']].map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={view === key} style={{ ...css.chip, ...(view === key ? css.chipActive : {}) }} onClick={() => { if (view === 'wards' && key === 'dispense') fetchData(); setView(key) }}>{label}</button>
+          ))}
+        </div>
+        {view === 'wards' ? (
+          <Suspense fallback={<EmptyState title="Loading..." text="" />}><Prescriptions embedded /></Suspense>
+        ) : (<>
         <PharmacyStockPanel
           summary={summary}
           statusCounts={statusCounts}
@@ -2790,6 +2795,7 @@ export default function Pharmacy() {
           PatientGroupCard={PatientGroupCard}
           Badge={Badge}
         />
+        </>)}
 
       <PharmacyPOS
         rejectModal={rejectModal}

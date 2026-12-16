@@ -1930,7 +1930,7 @@ const s = {
  title: { fontSize: 24, fontWeight: 800, margin: 0, color: '#111' },
  subtitle: { color: '#777', margin: '4px 0 0', fontSize: 13 },
  backBtn: { background: '#fff', border: '1px solid #ddd', borderRadius: 8, padding: '8px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 600, color: '#555' },
- btn: { background: '#0F6E56', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: 8, fontWeight: 600, cursor: 'pointer', fontSize: 13 },
+ btn: { background: '#0F6E56', color: '#fff', border: 'none', padding: '7px 13px', borderRadius: 8, fontWeight: 600, cursor: 'pointer', fontSize: 13 },
  btnDisabled: { opacity: 0.5, cursor: 'not-allowed' },
  statsRow: { display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' },
  statChip: { borderRadius: 12, padding: '12px 20px', minWidth: 100, textAlign: 'center' },

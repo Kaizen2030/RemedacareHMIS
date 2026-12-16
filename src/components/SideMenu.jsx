@@ -19,7 +19,7 @@ const CSS = `
 .rc-rail-auto .rc-sidebar { position: absolute; top: 0; bottom: 0; left: 0; transform: translateX(-105%); visibility: hidden;
   transition: transform .18s ease, visibility 0s linear .18s; }
 .rc-rail-auto.rc-rail-open .rc-sidebar { transform: none; visibility: visible; transition: transform .18s ease; box-shadow: 8px 0 30px rgba(15,23,42,.28); }
-.rc-rail-tab { position: absolute; top: 18px; left: 12px; width: 32px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
+.rc-rail-tab { position: absolute; top: 10px; left: 12px; width: 32px; height: 34px; display: inline-flex; align-items: center; justify-content: center;
   border: 0; border-radius: 0 10px 10px 0; background: #075A44; color: #fff; cursor: pointer; }
 .rc-rail-auto ~ .rc-main .rc-topbar { padding-left: 50px !important; }
 .rc-menu-pin { flex-shrink: 0; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; margin-left: auto;

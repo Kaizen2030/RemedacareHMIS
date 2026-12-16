@@ -12,21 +12,21 @@ import { insertDrugs, mergePacks, missingInventoryColumns, withoutColumns, planI
 
 const css = {
  page: { minHeight:'100vh', background:C.bg, fontFamily:typography.fontFamily, fontSize:'13px', color:C.text },
- wrap: { padding:'20px 24px', maxWidth:'1400px', margin:'0 auto' },
+ wrap: { padding:'14px 18px', maxWidth:'1400px', margin:'0 auto' },
  header: { display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'6px' },
- h1: { fontSize:'18px', fontWeight:700, margin:0 },
+ h1: { fontSize:'16px', fontWeight:700, margin:0 },
  subtext: { fontSize:'12px', color:C.sub, marginBottom:'18px' },
- statsRow: { display:'grid', gridTemplateColumns:'repeat(4,1fr)', gap:'12px', marginBottom:'20px' },
- stat: { background:C.surface, border:`1px solid ${C.border}`, borderRadius:'10px', padding:'14px 16px' },
- statLbl: { fontSize:'11px', color:C.sub, fontWeight:600, textTransform:'uppercase', letterSpacing:'.5px', marginBottom:'4px' },
- statVal: { fontSize:'22px', fontWeight:700 },
- statSub: { fontSize:'11px', marginTop:'2px' },
+ statsRow: { display:'grid', gridTemplateColumns:'repeat(4, minmax(0, 230px))', gap: '10px', marginBottom: '14px' },
+ stat: { background:C.surface, border:`1px solid ${C.border}`, borderRadius: '12px', padding: '10px 14px' },
+ statLbl: { fontSize: '12px', color:C.sub, fontWeight: 500, marginBottom: 0 },
+ statVal: { fontSize: '20px', fontWeight:700, lineHeight: 1.2, marginTop: '2px' },
+ statSub: { fontSize: '11px', marginTop: '2px' },
  toolbar: { display:'flex', gap:'10px', marginBottom:'16px', alignItems:'center' },
  searchWrap:{ position:'relative', flex:1 },
  searchIcon:{ position:'absolute', left:'10px', top:'50%', transform:'translateY(-50%)', color:C.muted },
  searchInput:{ width:'100%', boxSizing:'border-box', padding:'8px 10px 8px 32px', border:`1px solid ${C.border}`, borderRadius:'7px', fontSize:'13px', outline:'none', background:C.surface },
  select: { padding:'8px 12px', border:`1px solid ${C.border}`, borderRadius:'7px', fontSize:'13px', background:C.surface, color:C.text, cursor:'pointer', outline:'none' },
- btn: { padding:'8px 16px', borderRadius:'7px', border:'none', cursor:'pointer', fontWeight:600, fontSize:'12px' },
+ btn: { padding:'7px 12px', borderRadius:'7px', border:'none', cursor:'pointer', fontWeight:600, fontSize:'12px' },
  btnPri: { background:C.primary, color:'#fff' },
  btnGhost: { background:C.surface, border:`1px solid ${C.border}`, color:C.text },
  btnDng: { background:C.dangerL, color:C.danger, border:'none' },
@@ -890,7 +890,7 @@ export default function DrugInventory() {
  <table style={css.table}>
  <thead><tr>{['Medicine','Movement','Change','Before','After','Reason','By','Time'].map(h => <th key={h} style={css.th}>{h}</th>)}</tr></thead>
  <tbody>
- {recentMovements.length === 0 && <tr><td colSpan={8} style={{...css.td,textAlign:'center',color:C.muted,padding:'26px'}}>Apply the pharmacy inventory upgrade migration to start recording stock movements.</td></tr>}
+ {recentMovements.length === 0 && <tr><td colSpan={8} style={{...css.td,textAlign:'center',color:C.muted,padding:'26px'}}>No stock movements yet.</td></tr>}
  {recentMovements.map(movement => {
  const drug = inventory.find(item => String(item.id) === String(movement.inventory_id));
  const incoming = Number(movement.quantity_delta || 0) > 0;

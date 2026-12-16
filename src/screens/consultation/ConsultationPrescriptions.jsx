@@ -1,5 +1,6 @@
 import { findInventoryMatch, getDrugAvailability, suggestDrugs } from '../../utils/pharmacy'
 import CdsAlertList from '../../components/CdsAlertList'
+import DrugPhoto from '../../components/DrugPhoto'
 
 export default function ConsultationPrescriptions({
   showRx,
@@ -43,7 +44,8 @@ export default function ConsultationPrescriptions({
           </div>
 
           {rxList.map((rx, index) => {
-            const stockName = findInventoryMatch(rx.drug_name, inventory)?.drug_name
+            const stockItem = findInventoryMatch(rx.drug_name, inventory)
+            const stockName = stockItem?.drug_name
             const availability = getDrugAvailability(rx.drug_name, rx.quantity, inventory)
             return (
             <div key={index} style={styles.rxRow}>
@@ -65,8 +67,10 @@ export default function ConsultationPrescriptions({
                     ))}
                   </datalist>
                   {rx.drug_name && (
-                    <>
-                      <div style={{ marginTop: 6, fontSize: 12, color: availability.color }}>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6 }}>
+                      <DrugPhoto item={stockItem} name={rx.drug_name} size={48} />
+                      <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, color: availability.color }}>
                         {availability.label}
                       </div>
                       {stockName && stockName !== rx.drug_name && (
@@ -74,7 +78,8 @@ export default function ConsultationPrescriptions({
                           Will save as inventory item: {stockName}
                         </div>
                       )}
-                    </>
+                      </div>
+                    </div>
                   )}
                 </div>
 

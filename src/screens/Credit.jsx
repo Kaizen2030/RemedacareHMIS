@@ -2432,24 +2432,22 @@ const styles = {
   },
   metricCard: {
     border: `1px solid ${C.border}`,
-    borderRadius: 14,
-    padding: '16px 18px',
+    borderRadius: 12,
+    padding: '10px 14px',
   },
   metricTitle: {
-    fontSize: 11,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-    fontWeight: 700,
+    fontSize: 12,
+    fontWeight: 500,
     color: C.sub,
   },
   metricValue: {
-    marginTop: 8,
-    fontSize: 22,
+    marginTop: 2,
+    fontSize: 20,
     fontWeight: 800,
   },
   metricHint: {
-    marginTop: 6,
-    fontSize: 12,
+    marginTop: 2,
+    fontSize: 11,
     color: C.sub,
   },
   tabRow: {
@@ -2492,8 +2490,8 @@ const styles = {
   },
   splitTwo: {
     display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
-    gap: 16,
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
+    gap: 12,
   },
   card: {
     background: C.surface,

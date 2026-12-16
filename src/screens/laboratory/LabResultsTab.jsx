@@ -14,7 +14,7 @@ export default function LabResultsTab({
         <div style={styles.sectionLabel}>Sample Barcode Lookup</div>
         <form onSubmit={event => { event.preventDefault(); handleScannerLookup() }} style={{ display: 'flex', gap: 8 }}>
           <input style={styles.input} value={scannerValue} onChange={event => setScannerValue(event.target.value)} placeholder="Scan or enter sample barcode" aria-label="Sample barcode" />
-          <button type="submit" style={styles.btn}>Find sample</button>
+          <button type="submit" style={{ ...styles.btn, whiteSpace: 'nowrap' }}>Find sample</button>
         </form>
       </section>
     )
