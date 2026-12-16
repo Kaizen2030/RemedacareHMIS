@@ -21,7 +21,7 @@ const PAY_COLORS = {
 
 const css = {
   page: {
-    minHeight: '100vh',
+    minHeight: 'var(--screen-h, 100vh)',
     background: C.bg,
     fontFamily: typography.fontFamily,
     fontSize: '13px',

@@ -293,7 +293,7 @@ test.describe('desktop layout is unchanged', () => {
     await db.install(page)
     await page.goto('/#/pharmacy')
     const table = page.getByRole('table', { name: 'Pharmacy patients' })
-    for (const head of ['Name', 'Age', 'Sex', 'Weight', 'Height', 'Track no.', 'Ordered by', 'Waiting', 'Status']) await expect(table.getByRole('columnheader', { name: head, exact: true })).toBeVisible()
+    for (const head of ['Patient', 'Department', 'Doctor', 'Prescription', 'Value (KES)', 'Waiting', 'Status', 'Action']) await expect(table.getByRole('columnheader', { name: head, exact: true })).toBeVisible()
     await page.getByRole('button', { name: /^All \(/ }).click()
     await expect(table.getByRole('row', { name: /Otieno Omondi/ })).toContainText('Dispensed')
     await expect(table.getByRole('row', { name: /Wanjiru Kamau/ })).toContainText('62 kg')

@@ -41,7 +41,7 @@ const STATUS_META = {
 }
 
 const css = {
-  page: { minHeight: '100vh', background: C.bg, color: C.text, fontFamily: typography.fontFamily, fontSize: '13px' },
+  page: { minHeight: 'var(--screen-h, 100vh)', background: C.bg, color: C.text, fontFamily: typography.fontFamily, fontSize: '13px' },
   wrap: { padding: '20px 24px', maxWidth: '1520px', margin: '0 auto' },
   header: { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '18px' },
   h1: { fontSize: '19px', fontWeight: 800, margin: 0 },

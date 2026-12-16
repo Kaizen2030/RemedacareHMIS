@@ -39,7 +39,7 @@ export const LIGHT_PALETTE = {
   card: '#FFFFFF',
   border: '#D8E1DC',
   borderSoft: '#EDF2EE',
-  bg: '#F0F2F0',
+  bg: '#F7F8F7',
   bgAlt: '#F7F8F7',
   panel: '#FFFFFF',
   white: '#FFFFFF',

@@ -32,7 +32,6 @@ export function formatWait(minutes) {
 
 const waitColor = (minutes, C) => (minutes === null ? C.sub : minutes >= 60 ? C.danger : minutes >= 30 ? C.warn : C.text)
 const sexShort = gender => (gender ? String(gender).trim().charAt(0).toUpperCase() : '—')
-const num = (value, unit) => (value || value === 0 ? `${Number(value)} ${unit}` : '—')
 
 export default function PharmacyDispenseQueue({
   rxSearch,
@@ -99,40 +98,57 @@ export default function PharmacyDispenseQueue({
     </button>
   )
 
+  const approved = group => group.drugs.filter(rx => lineStatus(rx) === 'Approved')
+  const value = group => group.drugs.reduce((sum, rx) => sum + Number(getRxMeta(rx).lineTotal || 0), 0)
+  const about = group => [group.patientNumber || group.visitNumber, [group.age ? `${group.age}y` : null, group.gender ? sexShort(group.gender) : null].filter(Boolean).join(' '),
+    group.latestVitals?.weight_kg ? `${Number(group.latestVitals.weight_kg)} kg` : null, group.latestVitals?.height_cm ? `${Number(group.latestVitals.height_cm)} cm` : null].filter(Boolean).join(' · ')
+  const small = { ...css.btn, padding: '4px 10px', fontSize: '12px', minWidth: '68px' }
+  // One button per patient, named after the next step. Clicking the row opens the details too.
+  const action = (group, status) => {
+    if (expandedGroups[group.key]) return <button type="button" aria-expanded style={{ ...small, ...css.btnGhost }} onClick={() => toggleGroup(group.key)}>Close</button>
+    if (status.label === 'Waiting' && canReleaseDrugs) return <button type="button" disabled={actionBusy} style={{ ...small, ...css.btnPri }} onClick={() => openReleaseModal(group, approved(group))}>Release</button>
+    return <button type="button" aria-expanded={false} style={{ ...small, ...css.btnGhost, ...(status.label === 'Pending' ? { color: C.primary, borderColor: C.primary } : {}) }} onClick={() => toggleGroup(group.key)}>{status.label === 'Pending' ? 'Review' : 'View'}</button>
+  }
+  const cell = { ...css.td, padding: '6px 12px', fontSize: '12.5px', verticalAlign: 'middle' }
+  const head = { ...css.th, padding: '6px 12px', textTransform: 'none', letterSpacing: 0, fontWeight: 600 }
+
   return (
     <div>
-      <div style={css.toolbar}>
-        <div style={{ position: 'relative', flex: 1, minWidth: '240px' }}>
-          <input
-            style={css.input}
-            placeholder="Search patient, department, doctor, visit number, or drug"
-            value={rxSearch}
-            onChange={e => setRxSearch(e.target.value)}
-          />
-        </div>
-        <select
-          style={{ ...css.input, width: 'auto', minWidth: '190px' }}
-          value={departmentFilter}
-          onChange={event => setDepartmentFilter(event.target.value)}
-          aria-label="Filter prescriptions by requesting department"
-        >
-          <option>All departments</option>
-          {pharmacyDepartments.map(department => <option key={department}>{department}</option>)}
-        </select>
-        <div style={css.chips}>
+      <div style={{ ...css.toolbar, justifyContent: 'space-between', gap: '8px', marginBottom: '8px' }}>
+        <div style={css.segments}>
           {FILTERS.map(filter => (
             <button
               key={filter}
-              style={{ ...css.chip, ...(rxFilter === filter ? css.chipActive : {}) }}
+              type="button"
+              aria-pressed={rxFilter === filter}
+              style={{ ...css.segment, ...(rxFilter === filter ? css.segmentActive : {}) }}
               onClick={() => setRxFilter(filter)}
             >
               {filter} ({statusCounts[filter] ?? 0})
             </button>
           ))}
         </div>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', flex: phone ? '1 1 100%' : '0 1 430px' }}>
+          <input
+            style={{ ...css.input, padding: '5px 10px', fontSize: '12px', width: 'auto', flex: '1 1 200px' }}
+            placeholder="Patient, doctor, visit no. or drug"
+            aria-label="Search prescriptions"
+            value={rxSearch}
+            onChange={e => setRxSearch(e.target.value)}
+          />
+          <select
+            style={{ ...css.input, ...css.small }}
+            value={departmentFilter}
+            onChange={event => setDepartmentFilter(event.target.value)}
+            aria-label="Filter prescriptions by requesting department"
+          >
+            <option>All departments</option>
+            {pharmacyDepartments.map(department => <option key={department}>{department}</option>)}
+          </select>
+        </div>
       </div>
 
-      {filteredGroups.length > 0 && (
+      {phone && filteredGroups.length > 0 && (
         <div style={{ fontSize: '12px', color: C.sub, marginBottom: '12px' }}>
           <strong>{filteredGroups.length}</strong> patient{filteredGroups.length !== 1 ? 's' : ''} · <strong>{totalLines}</strong> drug line{totalLines !== 1 ? 's' : ''}
         </div>
@@ -141,7 +157,7 @@ export default function PharmacyDispenseQueue({
       {loading ? (
         <EmptyState title="Loading pharmacy queue..." text="We are collecting prescriptions and stock details." />
       ) : filteredGroups.length === 0 ? (
-        <EmptyState title="No prescriptions in this view" text="Try another filter or wait for new consultant prescriptions to arrive." />
+        <EmptyState title="No prescriptions here" text="New prescriptions from consultants will appear here." />
       ) : (
         phone ? (
           <div style={css.groupList} aria-label="Pharmacy patients">
@@ -175,30 +191,32 @@ export default function PharmacyDispenseQueue({
             <table style={css.table} aria-label="Pharmacy patients">
               <thead>
                 <tr>
-                  {['Name', 'Age', 'Sex', 'Weight', 'Height', 'Track no.', 'Ordered by', 'Drugs', 'Waiting', 'Status', ''].map(head => <th key={head || 'action'} style={css.th}>{head}</th>)}
+                  {['Patient', 'Department', 'Doctor', 'Prescription', 'Value (KES)', 'Waiting', 'Status', 'Action'].map(name => <th key={name} style={{ ...head, textAlign: ['Value (KES)', 'Waiting', 'Action'].includes(name) ? 'right' : 'left' }}>{name}</th>)}
                 </tr>
               </thead>
               <tbody>
                 {rows.map(({ group, status, wait }) => (
                   <Fragment key={group.key}>
-                    <tr style={expandedGroups[group.key] ? { background: '#F7FBF9' } : undefined}>
-                      <td style={{ ...css.td, fontWeight: 700 }}>
-                        {group.patientName}
-                        {group.allergies && <div style={{ marginTop: '4px' }}><Badge color="red" label="Allergy" /></div>}
+                    <tr style={{ cursor: 'pointer', ...(expandedGroups[group.key] ? { background: C.bg } : {}) }} onClick={event => { if (!event.target.closest('button, a')) toggleGroup(group.key) }}>
+                      <td style={cell}>
+                        <div style={{ fontWeight: 600 }}>{group.patientName}{group.allergies && <span title={group.allergies} style={{ marginLeft: '6px', color: C.danger, fontSize: '11px', fontWeight: 700 }}>Allergy</span>}</div>
+                        <div style={{ fontSize: '11px', color: C.sub }}>{about(group) || '—'}</div>
                       </td>
-                      <td style={css.td}>{group.age ? `${group.age}y` : '—'}</td>
-                      <td style={css.td}>{sexShort(group.gender)}</td>
-                      <td style={css.td}>{num(group.latestVitals?.weight_kg, 'kg')}</td>
-                      <td style={css.td}>{num(group.latestVitals?.height_cm, 'cm')}</td>
-                      <td style={{ ...css.td, whiteSpace: 'nowrap' }}>{group.patientNumber || group.visitNumber || '—'}</td>
-                      <td style={css.td}>{group.doctor ? `Dr. ${group.doctor}` : (group.requestingDepartment || '—')}</td>
-                      <td style={{ ...css.td, whiteSpace: 'nowrap' }}>{packs(group)}</td>
-                      <td style={{ ...css.td, whiteSpace: 'nowrap', fontWeight: 700, color: waitColor(wait, C) }}>{formatWait(wait)}</td>
-                      <td style={css.td}><Badge color={status.color} label={status.label} /></td>
-                      <td style={{ ...css.td, textAlign: 'right' }}>{viewButton(group)}</td>
+                      <td style={cell}>{String(group.requestingDepartment || '—').replace(/ Pharmacy$/, '')}</td>
+                      <td style={cell}>{group.doctor ? `Dr. ${group.doctor}` : '—'}</td>
+                      <td style={cell}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                          <DrugPhotoStack size={22} max={1} drugs={group.drugs.slice(0, 1).map(rx => ({ id: rx.id, name: rx.drug_name, item: getRxMeta(rx).stockItem }))} />
+                          <span title={group.drugs.map(rx => rx.drug_name).join('\n')}>{group.drugs[0]?.drug_name}{group.drugs.length > 1 && <span style={{ color: C.sub }}> +{group.drugs.length - 1} more</span>}</span>
+                        </span>
+                      </td>
+                      <td style={{ ...cell, textAlign: 'right', fontWeight: 600, whiteSpace: 'nowrap' }}>{value(group).toLocaleString()}</td>
+                      <td style={{ ...cell, textAlign: 'right', whiteSpace: 'nowrap', color: waitColor(wait, C) }}>{formatWait(wait)}</td>
+                      <td style={cell}><Badge color={status.color} label={status.label} /></td>
+                      <td style={{ ...cell, textAlign: 'right' }}>{action(group, status)}</td>
                     </tr>
                     {expandedGroups[group.key] && (
-                      <tr><td colSpan={11} style={{ ...css.td, background: '#F7FBF9', padding: '12px' }}>{card(group)}</td></tr>
+                      <tr><td colSpan={8} style={{ ...css.td, background: C.bg, padding: '10px' }}>{card(group)}</td></tr>
                     )}
                   </Fragment>
                 ))}

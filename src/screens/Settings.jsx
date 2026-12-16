@@ -1808,7 +1808,7 @@ function Fld({ label, children }) {
 }
 
 const s = {
- page: { padding:'20px 24px', flex:1, overflowY:'auto', background:'#f7f8f7', fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', minHeight:'100vh', boxSizing:'border-box' },
+ page: { padding:'20px 24px', flex:1, overflowY:'auto', background:'#f7f8f7', fontFamily:'-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif', minHeight:'var(--screen-h, 100vh)', boxSizing:'border-box' },
  loadWrap: { height:'80vh', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center' },
  spinner: { width:36, height:36, border:'3px solid #e8ebe8', borderTop:'3px solid #0F6E56', borderRadius:'50%', animation:'spin 0.9s linear infinite' },
  header: { display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:20, flexWrap:'wrap', gap:10 },

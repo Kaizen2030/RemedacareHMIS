@@ -215,9 +215,14 @@ const SEARCH_CATEGORY_ICONS = {
   Drugs: 'Drug',
 }
 const ACTIVE_BRANCH_STORAGE_PREFIX = 'remedacare:active_branch:'
-const DEFAULT_ZOOM_FACTOR = 1
-const MIN_ZOOM_FACTOR = 0.75
-const MAX_ZOOM_FACTOR = 1.5
+// Size of the work area, as in the POS: 80% to start with, changed in the top bar, remembered on this computer.
+const ZOOM_KEY = 'remedacare:zoom'
+const DEFAULT_ZOOM = 80
+const ZOOM_MIN = 70
+const ZOOM_MAX = 120
+const storedZoom = () => {
+  try { const saved = Number(localStorage.getItem(ZOOM_KEY)); return saved >= ZOOM_MIN && saved <= ZOOM_MAX ? saved : DEFAULT_ZOOM } catch { return DEFAULT_ZOOM }
+}
 
 // Every screen's name, for the top bar title (screens outside the menu included).
 const ROUTE_LABELS = {
@@ -480,7 +485,7 @@ function AppShell() {
   const [deepLinkActivation, setDeepLinkActivation] = useState('')
   const [idleWarning, setIdleWarning] = useState(null)
   const [themeMode, setThemeMode] = useState(() => getStoredThemeMode())
-  const [zoomFactor, setZoomFactor] = useState(DEFAULT_ZOOM_FACTOR)
+  const [zoomLevel, setZoomLevel] = useState(storedZoom)
   const [hospitalProfile, setHospitalProfile] = useState({ name: hospitalName || '', logoBase64: '', address: '', phone: '', email: '', county: '', facilityCode: '', shaProviderNumber: '' })
   const [availableBranches, setAvailableBranches] = useState([])
   const [branchNetwork, setBranchNetwork] = useState(null)
@@ -509,9 +514,11 @@ function AppShell() {
   const effectiveHospitalName = activeBranch?.name || hospitalName
   // Per-site roles: at another facility the user works with that facility's role (its staff / hospital_users row)
   const userRole = (activeBranch && String(activeBranch.id) !== String(hospitalId) && activeBranch.accessRole) || homeRole
-  const zoomPercentLabel = `${Math.round((zoomFactor || DEFAULT_ZOOM_FACTOR) * 100)}%`
-  const canZoomOut = zoomFactor > MIN_ZOOM_FACTOR + 0.001
-  const canZoomIn = zoomFactor < MAX_ZOOM_FACTOR - 0.001
+  const changeZoom = useCallback((next) => {
+    const level = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next))
+    setZoomLevel(level)
+    try { localStorage.setItem(ZOOM_KEY, String(level)) } catch { /* private mode */ }
+  }, [])
   const recoveryMode = isPasswordRecovery || deepLinkRecovery
   const activationMode = Boolean(deepLinkActivation)
 
@@ -521,55 +528,9 @@ function AppShell() {
     setDeepLinkActivation('')
   }, [resetPasswordRecovery])
 
-  const runZoomAction = useCallback(async (actionName) => {
-    if (!zoomSupported) return
-    const action = window.electronAPI?.[actionName]
-    if (typeof action !== 'function') return
-    try {
-      const factor = await action()
-      if (Number.isFinite(factor)) setZoomFactor(factor)
-    } catch (error) {
-      console.error(`Zoom action failed: ${actionName}`, error)
-    }
-  }, [zoomSupported])
-
-  const handleZoomOut = useCallback(() => {
-    void runZoomAction('zoomOut')
-  }, [runZoomAction])
-
-  const handleResetZoom = useCallback(() => {
-    void runZoomAction('resetZoom')
-  }, [runZoomAction])
-
-  const handleZoomIn = useCallback(() => {
-    void runZoomAction('zoomIn')
-  }, [runZoomAction])
-
   useEffect(() => {
     applyThemeMode(themeMode)
   }, [themeMode])
-
-  useEffect(() => {
-    if (!zoomSupported) return undefined
-
-    let active = true
-    void window.electronAPI.getZoomFactor()
-      .then((factor) => {
-        if (active && Number.isFinite(factor)) setZoomFactor(factor)
-      })
-      .catch(() => {})
-
-    const unsubscribe = typeof window.electronAPI.onZoomChanged === 'function'
-      ? window.electronAPI.onZoomChanged((factor) => {
-        if (Number.isFinite(factor)) setZoomFactor(factor)
-      })
-      : null
-
-    return () => {
-      active = false
-      if (typeof unsubscribe === 'function') unsubscribe()
-    }
-  }, [zoomSupported])
 
   useEffect(() => {
     registerPwaServiceWorker()
@@ -1275,7 +1236,7 @@ function AppShell() {
           </div>
         </SideMenu>
 
-        <main className="rc-main" style={styles.main}>
+        <main className="rc-main" style={narrow ? styles.main : { ...styles.main, zoom: zoomLevel / 100, '--screen-h': `${10000 / zoomLevel}vh` }}>
           <div className="rc-topbar" style={styles.topbar}>
             <button type="button" className="rc-menu-btn" aria-label={navOpen ? 'Close menu' : 'Open menu'} aria-expanded={navOpen} aria-controls="rc-sidebar"
               onClick={() => setNavOpen((v) => !v)}>☰</button>
@@ -1311,36 +1272,13 @@ function AppShell() {
                 Search
                 <span style={styles.searchHint}>Ctrl/Cmd + K</span>
               </button>}
-              {!phone && zoomSupported ? (
-                <div style={styles.zoomControl}>
-                  <button
-                    type="button"
-                    style={{ ...styles.zoomBtn, ...(canZoomOut ? {} : styles.zoomBtnDisabled) }}
-                    onClick={handleZoomOut}
-                    title="Zoom out (Ctrl/Cmd + -)"
-                    disabled={!canZoomOut}
-                  >
-                    -
-                  </button>
-                  <button
-                    type="button"
-                    style={styles.zoomReadoutBtn}
-                    onClick={handleResetZoom}
-                    title="Reset zoom (Ctrl/Cmd + 0)"
-                  >
-                    {zoomPercentLabel}
-                  </button>
-                  <button
-                    type="button"
-                    style={{ ...styles.zoomBtn, ...(canZoomIn ? {} : styles.zoomBtnDisabled) }}
-                    onClick={handleZoomIn}
-                    title="Zoom in (Ctrl/Cmd + Plus)"
-                    disabled={!canZoomIn}
-                  >
-                    +
-                  </button>
+              {!narrow && (
+                <div role="group" aria-label="Screen size" style={styles.zoomControl}>
+                  <button type="button" style={styles.zoomBtn} onClick={() => changeZoom(zoomLevel - 10)} title="Smaller" aria-label="Smaller" disabled={zoomLevel <= ZOOM_MIN}>−</button>
+                  <button type="button" style={styles.zoomReadoutBtn} onClick={() => changeZoom(DEFAULT_ZOOM)} title={`Back to ${DEFAULT_ZOOM}%`}>{zoomLevel}%</button>
+                  <button type="button" style={styles.zoomBtn} onClick={() => changeZoom(zoomLevel + 10)} title="Bigger" aria-label="Bigger" disabled={zoomLevel >= ZOOM_MAX}>+</button>
                 </div>
-              ) : null}
+              )}
               {!phone && <>
               <button type="button" style={styles.headerIconBtn} onClick={toggleThemeMode} title="Toggle dark mode">
                 {themeMode === THEME_MODES.dark ? 'Light' : 'Dark'}
@@ -1361,7 +1299,7 @@ function AppShell() {
                 aria-label={`Notifications${unreadNotifications ? `, ${unreadNotifications} unread` : ''}`}
                 aria-expanded={notificationCenterOpen}
               >
-                {phone ? <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0" /></svg> : <span aria-hidden="true">{String.fromCodePoint(0x1F514)}</span>}
+                {<svg width="18" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0" /></svg>}
                 {unreadNotifications > 0 ? <span style={styles.notificationBadge}>{unreadNotifications}</span> : null}
               </button>
               {phone && accountMenuOpen && <div className="rc-topbar-overlay" data-testid="topbar-overlay" onClick={() => setAccountMenuOpen(false)} aria-hidden="true" />}
@@ -1708,14 +1646,30 @@ const RESPONSIVE_CSS = `
 .rc-main :focus-visible, .rc-sidebar :focus-visible { outline: 2px solid #12B76A; outline-offset: 2px; }
 /* Computers: compact boxes, inputs and buttons on every screen. Tile rows are marked by DeskTidy. */
 @media (min-width: 721px) {
-  .rc-main [data-tiles="grid"] { grid-template-columns: repeat(auto-fit, minmax(128px, 205px)) !important; gap: 8px !important; }
-  .rc-main [data-tiles="flex"] { gap: 8px !important; }
-  .rc-main [data-tiles="flex"] > * { max-width: 205px; }
-  .rc-main [data-tiles] > * { padding: 8px 12px !important; min-height: 0 !important; }
-  .rc-main [data-tile-num] { font-size: 17px !important; line-height: 1.25 !important; }
-  .rc-main :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], [type="file"]), select) { padding-top: 6px !important; padding-bottom: 6px !important; min-height: 0 !important; font-size: 12.5px !important; }
+  /* Up to 6 numbers: one thin strip. More: small cards, six to a row. */
+  .rc-main [data-tiles] { display: grid !important; grid-template-columns: repeat(var(--tile-cols, 4), minmax(0, 1fr)) !important; width: auto !important; max-width: none !important; }
+  .rc-main [data-tiles] > * { padding: 8px 16px !important; margin: 0 !important; min-width: 0 !important; max-width: none !important; min-height: 0 !important; }
+  .rc-main [data-tiles="strip"] { gap: 0 !important; overflow: hidden; border: 1px solid ${colors.border} !important; border-radius: 12px !important; }
+  .rc-main [data-tiles="strip"][data-tiles-in] { border-width: 1px 0 !important; border-radius: 0 !important; }
+  .rc-main [data-tiles="strip"] > * { border: 0 !important; border-radius: 0 !important; box-shadow: -1px 0 0 ${colors.border}, 0 -1px 0 ${colors.border} !important; }
+  .rc-main [data-tiles="strip"]:not([data-tiles-in]) > * { background: transparent !important; }
+  .rc-main [data-tiles="strip"] > [data-tile-on] { box-shadow: inset 0 -2px 0 ${colors.primary}, -1px 0 0 ${colors.border} !important; }
+  .rc-main [data-tiles="cards"] { gap: 10px !important; }
+  .rc-main [data-tiles="cards"] > * { border-radius: 12px !important; }
+  .rc-main [data-tiles="cards"][data-tiles-in] { gap: 4px !important; }
+  .rc-main [data-tiles="cards"][data-tiles-in] > * { padding: 4px !important; }
+  .rc-main [data-tiles="strip"] > [data-tile-line] { display: flex !important; flex-wrap: wrap; align-items: baseline; align-content: center; column-gap: 8px; text-align: left; }
+  .rc-main [data-tiles="strip"] > [data-tile-line] > * { margin: 0 !important; }
+  .rc-main [data-tiles="strip"] > [data-tile-line] > :first-child { flex: 0 0 100%; }
+  .rc-main [data-tile-num] { font-size: 17px !important; line-height: 1.3 !important; }
+  /* Raised white boxes, as in the POS; a box inside a box stays flat. */
+  .rc-main { --rc-face: linear-gradient(155deg, #fff 0%, #fff 40%, #f2f5f3 100%); --rc-lift: inset 0 1px 0 rgba(255,255,255,.95), 0 1px 1px rgba(16,40,30,.05), 2px 4px 8px -3px rgba(16,40,30,.12), 5px 10px 22px -10px rgba(16,40,30,.22); }
+  [data-theme="dark"] .rc-main { --rc-face: linear-gradient(155deg, #1c2e25 0%, #17271f 55%, #132119 100%); --rc-lift: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 1px rgba(0,0,0,.3), 4px 10px 22px -10px rgba(0,0,0,.7); }
+  .rc-main :is([data-raised], [data-tiles="strip"]:not([data-tiles-in]), [data-tiles="cards"]:not([data-tiles-in]) > *) { background-image: var(--rc-face) !important; box-shadow: var(--rc-lift) !important; }
+  .rc-main :is([style*="border-radius: 14px"], [style*="border-radius: 16px"], [style*="border-radius: 18px"], [style*="border-radius: 20px"]):not(button, [role="dialog"], [role="dialog"] *) { border-radius: 12px !important; }
+  .rc-main :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], [type="file"]), select) { padding-top: 7px !important; padding-bottom: 7px !important; min-height: 0 !important; font-size: 13px !important; }
   .rc-main > * :is(input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"], [type="file"]), select)[style*="height: 4"] { height: 34px !important; }
-  .rc-main button:is([style*="padding: 8px 1"], [style*="padding: 8px 2"], [style*="padding: 9px 1"], [style*="padding: 9px 2"], [style*="padding: 10px 1"], [style*="padding: 10px 2"], [style*="padding: 11px 1"], [style*="padding: 11px 2"], [style*="padding: 12px 1"], [style*="padding: 12px 2"], [style*="padding: 13px 1"], [style*="padding: 13px 2"], [style*="padding: 14px 1"], [style*="padding: 14px 2"]):not([style*="text-align: left"], [role="option"]) { padding-top: 6px !important; padding-bottom: 6px !important; min-height: 0 !important; font-size: 12.5px !important; }
+  .rc-main button:is([style*="padding: 8px 1"], [style*="padding: 8px 2"], [style*="padding: 9px 1"], [style*="padding: 9px 2"], [style*="padding: 10px 1"], [style*="padding: 10px 2"], [style*="padding: 11px 1"], [style*="padding: 11px 2"], [style*="padding: 12px 1"], [style*="padding: 12px 2"], [style*="padding: 13px 1"], [style*="padding: 13px 2"], [style*="padding: 14px 1"], [style*="padding: 14px 2"]):not([style*="text-align: left"], [role="option"]) { padding-top: 6px !important; padding-bottom: 6px !important; min-height: 0 !important; font-size: 13px !important; }
   .rc-main :is([style*="font-size: 20px"], [style*="font-size: 21px"], [style*="font-size: 22px"], [style*="font-size: 24px"], [style*="font-size: 26px"], [style*="font-size: 28px"], [style*="font-size: 30px"], [style*="font-size: 32px"], [style*="font-size: 34px"], [style*="font-size: 36px"]):not(h1, svg, [aria-hidden="true"]) { font-size: 17px !important; line-height: 1.3 !important; }
   .rc-main :is([style*="border-radius"][style*="padding: 16px"], [style*="border-radius"][style*="padding: 18px"], [style*="border-radius"][style*="padding: 20px"], [style*="border-radius"][style*="padding: 22px"], [style*="border-radius"][style*="padding: 24px"]):not(button, [role="dialog"]) { padding: 12px 14px !important; }
 }
@@ -1985,8 +1939,8 @@ const styles = {
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 14,
-    padding: '8px 18px',
-    background: colors.bgAlt,
+    padding: '10px 22px',
+    background: colors.surface,
     borderBottom: `1px solid ${colors.border}`,
     flexWrap: 'wrap',
   },
@@ -2039,9 +1993,8 @@ const styles = {
   },
   branchSelectWrap: {
     display: 'flex',
-    flexDirection: 'column',
-    gap: 4,
-    minWidth: 220,
+    alignItems: 'center',
+    gap: 8,
   },
   branchSelectLabel: {
     fontSize: 11,
@@ -2049,22 +2002,22 @@ const styles = {
     fontWeight: 700,
   },
   branchSelect: {
-    border: `1px solid ${colors.border}`,
-    background: colors.surface,
-    color: colors.text,
-    borderRadius: 12,
-    padding: '10px 12px',
+    border: `1px solid ${colors.accent}`,
+    background: colors.primaryL,
+    color: colors.primary,
+    borderRadius: 9,
+    padding: '7px 10px',
     cursor: 'pointer',
-    fontWeight: 600,
-    minHeight: 42,
+    fontSize: 12.5,
+    fontWeight: 700,
   },
   searchButton: {
     display: 'flex',
     alignItems: 'center',
     gap: 10,
-    border: `1px solid ${colors.border}`,
-    background: colors.surface,
-    color: colors.text,
+    border: `1px solid ${colors.accent}`,
+    background: colors.primaryL,
+    color: colors.primary,
     borderRadius: 9,
     padding: '7px 11px',
     cursor: 'pointer',
@@ -2078,42 +2031,13 @@ const styles = {
     borderRadius: 999,
     padding: '2px 8px',
   },
-  zoomControl: {
-    display: 'flex',
-    alignItems: 'center',
-    border: `1px solid ${colors.border}`,
-    background: colors.surface,
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  zoomBtn: {
-    border: 'none',
-    background: 'transparent',
-    color: colors.text,
-    padding: '10px 12px',
-    cursor: 'pointer',
-    fontWeight: 800,
-    minWidth: 40,
-  },
-  zoomBtnDisabled: {
-    opacity: 0.45,
-    cursor: 'not-allowed',
-  },
-  zoomReadoutBtn: {
-    border: 'none',
-    borderLeft: `1px solid ${colors.border}`,
-    borderRight: `1px solid ${colors.border}`,
-    background: colors.panel,
-    color: colors.text,
-    padding: '10px 12px',
-    cursor: 'pointer',
-    fontWeight: 700,
-    minWidth: 68,
-  },
+  zoomControl: { display: 'flex', alignItems: 'center', gap: 2, padding: 2, border: `1px solid ${colors.accent}`, background: colors.primaryL, borderRadius: 9 },
+  zoomBtn: { width: 28, height: 28, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: colors.primary, cursor: 'pointer', fontSize: 17, lineHeight: 1 },
+  zoomReadoutBtn: { minWidth: 42, height: 28, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: colors.primary, cursor: 'pointer', fontSize: 11, fontWeight: 700 },
   headerIconBtn: {
-    border: `1px solid ${colors.border}`,
-    background: colors.surface,
-    color: colors.text,
+    border: `1px solid ${colors.accent}`,
+    background: colors.primaryL,
+    color: colors.primary,
     borderRadius: 9,
     padding: '7px 11px',
     cursor: 'pointer',
@@ -2126,9 +2050,9 @@ const styles = {
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
-    border: `1px solid ${colors.border}`,
-    background: colors.surface,
-    color: colors.text,
+    border: `1px solid ${colors.accent}`,
+    background: colors.primaryL,
+    color: colors.primary,
     borderRadius: 9,
     width: 34,
     height: 34,
@@ -2137,7 +2061,7 @@ const styles = {
     fontSize: 15,
   },
   accountMenuWrap: { position: 'relative' },
-  accountMenuButton: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 150, maxWidth: 230, padding: '3px 8px 3px 4px', border: `1px solid ${colors.border}`, borderRadius: 9, background: colors.surface, color: colors.text, cursor: 'pointer', textAlign: 'left' },
+  accountMenuButton: { display: 'flex', alignItems: 'center', gap: 8, minWidth: 150, maxWidth: 230, padding: '3px 8px 3px 4px', border: '1px solid transparent', borderRadius: 9, background: 'transparent', color: colors.text, cursor: 'pointer', textAlign: 'left' },
   accountAvatar: { width: 28, height: 28, borderRadius: '50%', background: colors.primary, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800, flexShrink: 0 },
   accountIdentity: { display: 'flex', flexDirection: 'column', gap: 2, overflow: 'hidden', flex: 1, fontSize: 11 },
   accountChevron: { color: colors.primary, fontSize: 13, flexShrink: 0 },

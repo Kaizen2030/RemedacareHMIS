@@ -1850,7 +1850,7 @@ const s = {
  page: { padding: '20px 24px', flex: 1, overflowY: 'auto', background: '#f7f8f7', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', height: '100%', boxSizing: 'border-box' },
  loadWrap: { height: '80vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' },
  spinner: { width: '36px', height: '36px', border: '3px solid #e8ebe8', borderTop: '3px solid #0F6E56', borderRadius: '50%', animation: 'spin 0.9s linear infinite' },
- layout: { display: 'flex', gap: '16px', height: 'calc(100vh - 80px)', minHeight: 0 },
+ layout: { display: 'flex', gap: '16px', height: 'calc(var(--screen-h, 100vh) - 80px)', minHeight: 0 },
  layoutPhone: { display: 'flex', flexDirection: 'column', gap: '12px', minHeight: 0 },
  backToQueue: { alignSelf: 'flex-start', margin: '12px 12px 0', padding: '8px 12px', borderRadius: '9px', border: '1px solid #A6E3C8', background: '#ECFDF3', color: '#075A44', fontWeight: 700, fontSize: '13px', cursor: 'pointer' },
  leftPanel: { width: '280px', flexShrink: 0, background: '#fff', borderRadius: '12px', border: '1px solid #eee', padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column' },

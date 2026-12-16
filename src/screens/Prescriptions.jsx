@@ -1157,7 +1157,7 @@ export default function Prescriptions({ embedded = false }) {
 
 // ── Styles ─────────────────────────────────────────────────────────────────────
 const s = {
-  page:          { padding: '20px 24px', flex: 1, overflowY: 'auto', background: '#f7f8f7', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', minHeight: '100vh', boxSizing: 'border-box' },
+  page:          { padding: '20px 24px', flex: 1, overflowY: 'auto', background: '#f7f8f7', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', minHeight: 'var(--screen-h, 100vh)', boxSizing: 'border-box' },
   header:        { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, flexWrap: 'wrap', gap: 10 },
   title:         { fontSize: 22, fontWeight: 800, margin: 0, color: '#111' },
   subtitle:      { color: '#777', margin: '4px 0 0', fontSize: 13 },
@@ -1167,7 +1167,7 @@ const s = {
   tabBtnActive:  { background: '#0F6E56', color: '#fff' },
   tabCount:      { fontSize: 11, padding: '2px 7px', borderRadius: 99, background: '#f0f0f0', color: '#666', fontWeight: 700 },
   tabCountActive:{ background: 'rgba(255,255,255,0.25)', color: '#fff' },
-  detailPanel:   { width: 290, flexShrink: 0, background: '#fff', borderRadius: 12, border: '1px solid #eee', padding: 16, overflowY: 'auto', maxHeight: 'calc(100vh - 160px)' },
+  detailPanel:   { width: 290, flexShrink: 0, background: '#fff', borderRadius: 12, border: '1px solid #eee', padding: 16, overflowY: 'auto', maxHeight: 'calc(var(--screen-h, 100vh) - 160px)' },
   chip:          { fontSize: 12, padding: '6px 14px', borderRadius: 99, border: '1px solid #e0e0e0', background: '#fff', cursor: 'pointer', fontWeight: 500, color: '#555', whiteSpace: 'nowrap' },
   chipActive:    { background: '#0F6E56', color: '#fff', border: '1px solid #0F6E56' },
   empty:         { textAlign: 'center', padding: '80px 20px', color: '#999' },

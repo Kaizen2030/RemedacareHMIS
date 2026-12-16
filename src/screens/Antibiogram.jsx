@@ -1218,7 +1218,7 @@ const s = {
   sirColumns: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 },
   sirCol: { border: '1px solid #EAECF0', borderRadius: 10, padding: '10px 14px' },
   sirColHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: 13.5, color: '#101828', paddingBottom: 6, borderBottom: '1px solid #EAECF0', marginBottom: 2 },
-  detailPanel: { flex: '0 1 380px', minWidth: 300, background: '#FFFFFF', border: '1px solid #D0D5DD', borderRadius: 12, padding: 18, position: 'sticky', top: 12, maxHeight: 'calc(100vh - 24px)', overflowY: 'auto', boxSizing: 'border-box' },
+  detailPanel: { flex: '0 1 380px', minWidth: 300, background: '#FFFFFF', border: '1px solid #D0D5DD', borderRadius: 12, padding: 18, position: 'sticky', top: 12, maxHeight: 'calc(var(--screen-h, 100vh) - 24px)', overflowY: 'auto', boxSizing: 'border-box' },
   eyebrow: { fontSize: 12, fontWeight: 700, color: '#0F6E56', textTransform: 'uppercase', letterSpacing: '.03em' },
   detailTitle: { fontSize: 19, fontWeight: 800, fontStyle: 'italic', margin: '4px 0 0', color: '#101828', lineHeight: 1.25 },
   facts: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px 14px', margin: '14px 0 4px' },

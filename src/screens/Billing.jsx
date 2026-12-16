@@ -13,7 +13,7 @@ import { isSelfPayMethod } from '../utils/payments/invoices'
 import { notifyError, notifyFromLegacyAlert, notifyWarning } from '../notifications'
 
 const css = {
-  page: { minHeight: '100vh', background: C.bg, fontFamily: typography.fontFamily, fontSize: '13px', color: C.text },
+  page: { minHeight: 'var(--screen-h, 100vh)', background: C.bg, fontFamily: typography.fontFamily, fontSize: '13px', color: C.text },
   wrap: { padding: '20px 24px', maxWidth: '1500px', margin: '0 auto' },
   header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px', gap: '10px', flexWrap: 'wrap' },
   h1: { fontSize: '18px', fontWeight: 700, margin: 0 },

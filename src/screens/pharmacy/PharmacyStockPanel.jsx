@@ -19,51 +19,39 @@ export default function PharmacyStockPanel({
 }) {
   return (
     <div>
-      <div style={css.header}>
-        <div>
-          <h1 style={css.title}>Pharmacy and Prescription Queue</h1>
-          <div style={css.subtitle}>
-            Approve, then release with a receipt.
-          </div>
-        </div>
-        <button style={{ ...css.btn, ...css.btnGhost }} onClick={fetchData}>Refresh</button>
-      </div>
-
-      <div style={css.statsRow}>
-        <StatCard label="Patient Cards" value={summary.patientCards} sub={`${summary.pendingPatients} still need review`} accent={C.primary} />
-        <StatCard label="Prescription Lines" value={summary.totalLines} sub={`${statusCounts.Pending} pending | ${statusCounts.Approved} approved`} accent={C.warn} />
-        <StatCard label="Queue Value" value={formatKES(summary.totalValue)} sub={`${formatKES(summary.readyValue)} ready to dispense`} accent={C.blue} />
-        <StatCard label="Released Today" value={summary.releasedToday} sub={`${statusCounts.Released} total released lines`} accent={C.success} />
-      </div>
-
-      <div style={css.banner}>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <Badge color="yellow" label="Pending" />
-          <span style={{ color: C.muted }}>to</span>
-          <Badge color="blue" label="Approved" />
-          <span style={{ color: C.muted }}>to</span>
-          <Badge color="green" label="Released with receipt" />
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginLeft: 'auto' }}>
+      <div style={{ ...css.header, alignItems: 'center', marginBottom: '10px' }}>
+        <h1 style={css.title}>Prescription queue</h1>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <label style={{ fontSize: '12px', color: C.sub }} htmlFor="pharmacy-queue-pharmacist">Pharmacist</label>
           <select
             id="pharmacy-queue-pharmacist"
-            style={{ ...css.input, width: '260px', maxWidth: '100%', cursor: 'pointer' }}
+            style={{ ...css.input, ...css.small, maxWidth: '220px' }}
             value={pharmacistName}
             onChange={e => setPharmacistName(e.target.value)}
             disabled={pharmacyStaff.length === 0}
           >
-            <option value="">
-              {pharmacyStaff.length > 0 ? 'Select pharmacist' : 'No pharmacy staff found'}
-            </option>
+            <option value="">{pharmacyStaff.length > 0 ? 'Select pharmacist' : 'None available'}</option>
             {pharmacyStaff.map(member => (
               <option key={member.id} value={member.full_name}>
                 {member.full_name} - {getStaffRoleLabel(member)}
               </option>
             ))}
           </select>
-          {pharmacyStaff.length === 0 && <span style={{ fontSize: '11px', color: C.sub }}>Add pharmacy staff in HR</span>}
+          <button type="button" style={{ ...css.btn, ...css.btnGhost, padding: '5px 10px', fontSize: '12px' }} onClick={fetchData}>Refresh</button>
         </div>
+      </div>
+
+      {pharmacyStaff.length === 0 && !loading && (
+        <div style={{ ...css.card, padding: '6px 12px', marginBottom: '10px', fontSize: '12px', border: `1px solid ${C.warn}55`, background: C.warnL, color: C.text }}>
+          <b>No pharmacy staff found.</b> Prescriptions need a pharmacist. <a href="#/hr" style={{ color: C.text, fontWeight: 600 }}>Add in HR</a>
+        </div>
+      )}
+
+      <div style={css.statsRow}>
+        <StatCard label="Patients in queue" value={summary.patientCards} sub={`${summary.pendingPatients} need review`} />
+        <StatCard label="Prescription lines" value={summary.totalLines} sub={`${statusCounts.Pending} pending, ${statusCounts.Approved} approved`} />
+        <StatCard label="Queue value" value={formatKES(summary.totalValue)} sub={`${formatKES(summary.readyValue)} ready`} />
+        <StatCard label="Released today" value={summary.releasedToday} sub={`${statusCounts.Released} in all`} />
       </div>
 
       {stewardshipAlerts.length > 0 && (
@@ -158,11 +146,8 @@ export default function PharmacyStockPanel({
       )}
 
       {inventory.length === 0 && !loading && (
-        <div style={{ ...css.card, padding: '14px 16px', marginBottom: '16px', border: `1px solid ${C.warn}55`, background: C.warnL }}>
-          <div style={{ fontSize: '14px', fontWeight: 800, color: C.text }}>Pharmacy inventory is empty for this hospital</div>
-          <div style={{ fontSize: '12px', color: C.sub, marginTop: '6px' }}>
-            Prescriptions can still arrive and be grouped into patient cards, but release and receipt creation will stay blocked until drugs are added in the Inventory screen with stock quantity and selling price.
-          </div>
+        <div style={{ ...css.card, padding: '6px 12px', marginBottom: '10px', fontSize: '12px', border: `1px solid ${C.warn}55`, background: C.warnL, color: C.text }}>
+          <b>No drugs in stock.</b> Add drugs with a quantity and price before releasing. <a href="#/inventory" style={{ color: C.text, fontWeight: 600 }}>Open inventory</a>
         </div>
       )}
     </div>

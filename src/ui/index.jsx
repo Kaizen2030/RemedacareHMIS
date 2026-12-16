@@ -132,7 +132,10 @@ export function ActionsMenu({ items, label = 'Actions', ariaLabel }) {
   }, [open])
   const toggle = (e) => {
     if (open) { setOpen(null); return }
-    const rect = e.currentTarget.getBoundingClientRect()
+    let rect = e.currentTarget.getBoundingClientRect()
+    // Browsers before Chrome 128 (the desktop app) measure inside the zoomed work area; the menu is drawn outside it
+    const zoom = Number(e.currentTarget.closest('.rc-main')?.style.zoom) || 1
+    if (zoom !== 1 && !('currentCSSZoom' in Element.prototype)) rect = { top: rect.top * zoom, bottom: rect.bottom * zoom, right: rect.right * zoom }
     const height = shown.length * 38 + 10
     const up = rect.bottom + height + 8 > window.innerHeight && rect.top > height
     setOpen({ right: Math.max(document.documentElement.clientWidth - rect.right, 8), ...(up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }) })

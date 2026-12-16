@@ -25,7 +25,7 @@ export const s = {
   err: { background: C.dangerL, color: C.danger, borderRadius: 8, padding: '9px 12px', marginBottom: 12, fontSize: 12 },
   ok: { background: C.successL, color: C.success, borderRadius: 8, padding: '9px 12px', marginBottom: 12, fontSize: 12, fontWeight: 600 },
   overlay: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,.45)', display: 'flex', justifyContent: 'flex-end', zIndex: 1000 },
-  drawer: { width: 640, maxWidth: '100vw', height: '100vh', overflowY: 'auto', background: C.surface, padding: 20, boxShadow: '-20px 0 60px rgba(15,23,42,.25)', boxSizing: 'border-box' },
+  drawer: { width: 640, maxWidth: '100vw', height: 'var(--screen-h, 100vh)', overflowY: 'auto', background: C.surface, padding: 20, boxShadow: '-20px 0 60px rgba(15,23,42,.25)', boxSizing: 'border-box' },
   grid: (min = 150) => ({ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${min}px, 1fr))`, gap: 8 }),
 }
 export { C }

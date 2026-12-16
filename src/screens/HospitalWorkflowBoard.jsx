@@ -10,7 +10,7 @@ const RECORD_COLUMNS = 'id, patient_id, visit_id, title, status, details, create
 const STATUSES = ['Open', 'Pending', 'In Progress', 'Completed', 'Cancelled']
 
 const styles = {
-  page: { minHeight: '100vh', background: C.bg, color: C.text, fontFamily: typography.fontFamily, padding: '20px 24px' },
+  page: { minHeight: 'var(--screen-h, 100vh)', background: C.bg, color: C.text, fontFamily: typography.fontFamily, padding: '20px 24px' },
   wrap: { maxWidth: '1200px', margin: '0 auto' },
   header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '18px' },
   title: { fontSize: '18px', fontWeight: 700, margin: 0 },

@@ -1923,7 +1923,7 @@ async function setBedStatus(bed, status) {
 }
 
 const s = {
- page: { padding: '20px 24px', flex: 1, overflowY: 'auto', background: '#f7f8f7', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', minHeight: '100vh', boxSizing: 'border-box' },
+ page: { padding: '20px 24px', flex: 1, overflowY: 'auto', background: '#f7f8f7', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', minHeight: 'var(--screen-h, 100vh)', boxSizing: 'border-box' },
  loadWrap: { height: '80vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' },
  spinner: { width: 36, height: 36, border: '3px solid #e8ebe8', borderTop: '3px solid #0F6E56', borderRadius: '50%', animation: 'spin 0.9s linear infinite' },
  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 10 },
@@ -1941,7 +1941,7 @@ const s = {
  bedGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(72px, 1fr))', gap: 8 },
  bedCard: { borderRadius: 8, padding: '8px 4px', cursor: 'pointer', textAlign: 'center', transition: 'all 0.15s', minHeight: 52, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', userSelect: 'none' },
  bedOverlay: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.42)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 950, padding: 24 },
- sidePanel: { width: '100%', minWidth: 0, maxWidth: 880, boxSizing: 'border-box', background: '#fff', borderRadius: 18, border: '1px solid #E6ECE8', padding: 22, overflowY: 'auto', maxHeight: 'calc(100vh - 56px)', boxShadow: '0 24px 80px rgba(15,23,42,0.22)', animation: 'fadeIn 0.2s ease' },
+ sidePanel: { width: '100%', minWidth: 0, maxWidth: 880, boxSizing: 'border-box', background: '#fff', borderRadius: 18, border: '1px solid #E6ECE8', padding: 22, overflowY: 'auto', maxHeight: 'calc(var(--screen-h, 100vh) - 56px)', boxShadow: '0 24px 80px rgba(15,23,42,0.22)', animation: 'fadeIn 0.2s ease' },
  sideSectionLabel: { fontSize: 10, fontWeight: 700, color: '#0F6E56', textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: 8, marginTop: 2, paddingBottom: 4, borderBottom: '1px solid #E1F5EE' },
  pill: { fontSize: 11, fontWeight: 600, padding: '3px 9px', borderRadius: 99 },
  chip: { fontSize: 12, padding: '6px 12px', borderRadius: 99, border: '1px solid #e0e0e0', background: '#fff', cursor: 'pointer', fontWeight: 500, color: '#555', whiteSpace: 'nowrap' },

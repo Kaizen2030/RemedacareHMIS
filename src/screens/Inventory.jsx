@@ -11,7 +11,7 @@ import { usePaged } from '../utils/fetchAll'
 import { insertDrugs, mergePacks, missingInventoryColumns, withoutColumns, planImport, readInventoryFile, toCsv } from '../utils/inventoryImport'
 
 const css = {
- page: { minHeight:'100vh', background:C.bg, fontFamily:typography.fontFamily, fontSize:'13px', color:C.text },
+ page: { minHeight:'var(--screen-h, 100vh)', background:C.bg, fontFamily:typography.fontFamily, fontSize:'13px', color:C.text },
  wrap: { padding:'14px 18px', maxWidth:'1400px', margin:'0 auto' },
  header: { display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'6px' },
  h1: { fontSize:'16px', fontWeight:700, margin:0 },

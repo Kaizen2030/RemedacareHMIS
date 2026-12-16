@@ -14,7 +14,7 @@ import { canonicalDepartmentName, findExistingDepartment } from '../utils/depart
  DESIGN TOKENS — matches Remedacare system-wide palette
 ══════════════════════════════════════════════════════════════════ */
 const css = {
- page: { minHeight:'100vh', background:C.bg, fontFamily:typography.fontFamily, fontSize:'13px', color:C.text },
+ page: { minHeight:'var(--screen-h, 100vh)', background:C.bg, fontFamily:typography.fontFamily, fontSize:'13px', color:C.text },
  wrap: { padding:'20px 24px', maxWidth:'1500px', margin:'0 auto' },
  header: { display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'6px' },
  h1: { fontSize:'18px', fontWeight:700, margin:0 },
@@ -965,7 +965,7 @@ export default function HRStaff({ onNavigateDepartment }) {
  const emptyDepartments = departmentOptions.filter(d => !(staffByDepartment[d] || []).length)
 
  if (loading) return (
-  <div style={{ minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center', background:C.bg, fontFamily:typography.fontFamily }}>
+  <div style={{ minHeight:'var(--screen-h, 100vh)', display:'flex', alignItems:'center', justifyContent:'center', background:C.bg, fontFamily:typography.fontFamily }}>
    <div style={{ textAlign:'center', color:C.sub }}>
     <div style={{ width:'220px' }}>
      <SkeletonLoader rows={3} height={14} width={['55%','100%','72%']} />

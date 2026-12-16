@@ -730,7 +730,7 @@ export default function Referrals() {
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '420px 1fr', gap: 18, alignItems: 'start' }}>
-          <section style={{ ...cardStyle, padding: 18, position: 'sticky', top: 18, maxHeight: 'calc(100vh - 48px)', overflowY: 'auto' }}>
+          <section style={{ ...cardStyle, padding: 18, position: 'sticky', top: 18, maxHeight: 'calc(var(--screen-h, 100vh) - 48px)', overflowY: 'auto' }}>
             <div style={eyebrowStyle}>Create referral</div>
             <div style={{ fontSize: 20, fontWeight: 800, color: C.textStrong, marginBottom: 14 }}>New referral</div>
 
@@ -1133,7 +1133,7 @@ export default function Referrals() {
 }
 
 const pageStyle = {
-  minHeight: '100vh',
+  minHeight: 'var(--screen-h, 100vh)',
   background: C.bg,
   color: C.text,
   fontFamily: typography.fontFamily,

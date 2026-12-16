@@ -59,7 +59,7 @@ const FILTERS = ['Pending', 'Approved', 'Released', 'Rejected', 'All']
 const PHARMACY_QUEUE_VISIT_STATUSES = ['Prescription', 'Pharmacy', 'Admission Requested', 'Admitted']
 
 const css = {
-  page: { minHeight: '100vh', background: C.bg, color: C.text, fontFamily: typography.fontFamily },
+  page: { minHeight: 'var(--screen-h, 100vh)', background: C.bg, color: C.text, fontFamily: typography.fontFamily },
   wrap: { padding: '14px 18px', maxWidth: '1480px', margin: '0 auto' },
   header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '12px', flexWrap: 'wrap' },
   title: { fontSize: '16px', fontWeight: 700, margin: 0, letterSpacing: '-0.02em' },
@@ -73,13 +73,20 @@ const css = {
   btnBlue: { background: C.blue, color: '#fff' },
   btnDanger: { background: C.dangerL, color: C.danger },
   btnSoft: { background: C.primaryL, color: C.primary },
-  card: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: '14px' },
+  card: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px' },
   statsRow: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 230px))', gap: '10px', marginBottom: '14px' },
   stat: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', padding: '10px 14px' },
   statLabel: { fontSize: '12px', color: C.sub, fontWeight: 500 },
   statValue: { fontSize: '20px', fontWeight: 800, lineHeight: 1.2, marginTop: '2px' },
   statSub: { fontSize: '11px', color: C.sub, marginTop: '2px' },
   banner: { background: C.bgAlt, border: `1px solid ${C.border}`, borderRadius: '8px', padding: '8px 12px', marginBottom: '12px', display: 'flex', gap: '14px', alignItems: 'center', flexWrap: 'wrap' },
+  tabs: { display: 'flex', alignItems: 'center', gap: '18px', flexWrap: 'wrap', borderBottom: `1px solid ${C.border}`, marginBottom: '12px' },
+  tab: { padding: '4px 0 8px', marginBottom: '-1px', border: 'none', borderBottom: '2px solid transparent', background: 'transparent', color: C.sub, cursor: 'pointer', fontSize: '12.5px', fontWeight: 600 },
+  tabActive: { color: C.primary, borderBottom: `2px solid ${C.primary}` },
+  segments: { display: 'flex', gap: '2px', flexWrap: 'wrap', padding: '2px', borderRadius: '8px', background: C.borderSoft },
+  segment: { padding: '4px 10px', borderRadius: '6px', border: 'none', background: 'transparent', color: C.sub, cursor: 'pointer', fontSize: '12px', fontWeight: 600 },
+  segmentActive: { background: C.surface, color: C.text, boxShadow: '0 1px 2px rgba(16,24,40,.12)' },
+  small: { width: 'auto', padding: '5px 8px', fontSize: '12px' },
   chips: { display: 'flex', gap: '6px', flexWrap: 'wrap' },
   chip: { padding: '5px 11px', borderRadius: '999px', border: `1px solid ${C.border}`, background: C.surface, color: C.sub, cursor: 'pointer', fontSize: '12px', fontWeight: 700 },
   chipActive: { background: C.primary, color: '#fff', border: `1px solid ${C.primary}` },
@@ -240,9 +247,9 @@ function StatCard({ label, value, sub }) {
 
 function EmptyState({ title, text }) {
   return (
-    <div style={{ ...css.card, padding: '46px 20px', textAlign: 'center', color: C.sub }}>
-      <div style={{ fontSize: '15px', fontWeight: 800, color: C.text }}>{title}</div>
-      <div style={{ fontSize: '12px', marginTop: '8px' }}>{text}</div>
+    <div style={{ ...css.card, padding: '30px 20px', textAlign: 'center', color: C.sub }}>
+      <div style={{ fontSize: '13px', fontWeight: 700, color: C.text }}>{title}</div>
+      <div style={{ fontSize: '12px', marginTop: '4px' }}>{text}</div>
     </div>
   )
 }
@@ -2783,13 +2790,13 @@ export default function Pharmacy() {
   return (
     <div style={css.page}>
       <div style={css.wrap}>
-        <div role="group" aria-label="Pharmacy view" style={{ ...css.chips, marginBottom: '10px' }}>
+        <div role="group" aria-label="Pharmacy view" style={css.tabs}>
           {[['dispense', 'Dispense'], ['wards', 'Wards & all prescriptions']].map(([key, label]) => (
-            <button key={key} type="button" aria-pressed={view === key} style={{ ...css.chip, ...(view === key ? css.chipActive : {}) }} onClick={() => { if (view === 'wards' && key === 'dispense') fetchData(); setView(key) }}>{label}</button>
+            <button key={key} type="button" aria-pressed={view === key} style={{ ...css.tab, ...(view === key ? css.tabActive : {}) }} onClick={() => { if (view === 'wards' && key === 'dispense') fetchData(); setView(key) }}>{label}</button>
           ))}
           {satellites.length > 0 && view === 'dispense' && (
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: C.sub, marginLeft: 'auto' }}>Working at
-              <select style={{ ...css.input, width: 'auto', padding: '6px 8px' }} value={station?.name || ''} onChange={event => { const name = event.target.value; setStationName(name); setDepartmentFilter('All departments'); try { localStorage.setItem(STATION_KEY, name) } catch { /* private mode */ } }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: C.sub, margin: '0 0 6px auto' }}>Working at
+              <select style={{ ...css.input, ...css.small }} value={station?.name || ''} onChange={event => { const name = event.target.value; setStationName(name); setDepartmentFilter('All departments'); try { localStorage.setItem(STATION_KEY, name) } catch { /* private mode */ } }}>
                 <option value="">{MAIN}</option>
                 {satellites.map(place => <option key={place.id}>{place.name}</option>)}
               </select>

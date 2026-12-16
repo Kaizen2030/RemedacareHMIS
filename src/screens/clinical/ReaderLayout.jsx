@@ -48,7 +48,7 @@ export default function ReaderLayout({ list, article, hasSelection, readerReques
       <style>{PRINT_CSS}</style>
       {showList && (
         <aside className="rc-reader-list" aria-label={listLabel}
-          style={{ ...s.card, padding: 12, ...(narrow ? {} : { position: 'sticky', top: 12, maxHeight: 'calc(100vh - 24px)', overflowY: 'auto' }) }}>
+          style={{ ...s.card, padding: 12, ...(narrow ? {} : { position: 'sticky', top: 12, maxHeight: 'calc(var(--screen-h, 100vh) - 24px)', overflowY: 'auto' }) }}>
           {list}
         </aside>
       )}

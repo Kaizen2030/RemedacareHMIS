@@ -2378,7 +2378,7 @@ export default function CreditDebts() {
 
 const styles = {
   page: {
-    minHeight: '100vh',
+    minHeight: 'var(--screen-h, 100vh)',
     background: C.bg,
     fontFamily: typography.fontFamily,
     color: C.text,
