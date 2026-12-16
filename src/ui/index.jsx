@@ -2,6 +2,7 @@
 //   Button, Field (label + input wiring), Modal (focus trap, Esc, aria), StatusChip, DataTable (cards on phones),
 //   PatientBanner (name, age, sex, allergies and alerts on clinical screens), plus toast / confirm / prompt helpers.
 import { Children, cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { colors as C, typography } from '../theme'
 export { notifyError, notifyInfo, notifySuccess, notifyWarning } from '../notifications'
 export { openConfirmDialog as confirm, openPromptDialog as prompt } from '../confirmDialog'
@@ -102,6 +103,58 @@ export function useNarrow(maxWidth = 720) {
     return () => mq.removeEventListener?.('change', on)
   }, [query])
   return narrow
+}
+
+/**
+ * Row actions behind one button, like the POS. items: [{ label, onClick, danger?, disabled?, title? }] (falsy items are skipped).
+ * Drawn on top of the page so a scrolling table cannot cut it off; opens upward near the bottom of the screen.
+ */
+export function ActionsMenu({ items, label = 'Actions', ariaLabel }) {
+  const [open, setOpen] = useState(null)
+  const button = useRef(null)
+  const menu = useRef(null)
+  const shown = (items || []).filter(Boolean)
+  useEffect(() => {
+    if (!open) return undefined
+    menu.current?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
+    const close = () => setOpen(null)
+    const onKey = (e) => {
+      if (e.key === 'Escape') { close(); button.current?.focus() }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+      e.preventDefault()
+      const all = Array.from(menu.current?.querySelectorAll('button:not(:disabled)') || [])
+      const next = all.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1)
+      all[(next + all.length) % all.length]?.focus()
+    }
+    const events = [['click', close], ['scroll', close, true], ['resize', close], ['keydown', onKey]]
+    events.forEach((a) => window.addEventListener(...a))
+    return () => events.forEach((a) => window.removeEventListener(...a))
+  }, [open])
+  const toggle = (e) => {
+    if (open) { setOpen(null); return }
+    const rect = e.currentTarget.getBoundingClientRect()
+    const height = shown.length * 38 + 10
+    const up = rect.bottom + height + 8 > window.innerHeight && rect.top > height
+    setOpen({ right: Math.max(document.documentElement.clientWidth - rect.right, 8), ...(up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }) })
+  }
+  return (
+    <div onClick={(e) => e.stopPropagation()} style={{ display: 'inline-block' }}>
+      <button ref={button} type="button" aria-haspopup="menu" aria-expanded={Boolean(open)} aria-label={ariaLabel} onClick={toggle}
+        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: C.surface, color: C.text, border: `1px solid ${C.border}`, padding: '7px 11px', borderRadius: 8, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
+        {label}
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+      </button>
+      {open && createPortal(
+        <div ref={menu} role="menu" style={{ position: 'fixed', ...open, minWidth: 160, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, boxShadow: '0 12px 28px rgba(16,24,40,.16)', padding: 4, zIndex: 1000, fontFamily: typography.fontFamily }}>
+          {shown.map((item) => (
+            <button key={item.label} type="button" role="menuitem" disabled={item.disabled} title={item.title} onClick={() => { setOpen(null); item.onClick() }}
+              style={{ display: 'block', width: '100%', textAlign: 'left', padding: '9px 12px', border: 'none', background: 'none', borderRadius: 6, fontSize: 13.5, color: item.danger ? C.danger : C.text, cursor: item.disabled ? 'not-allowed' : 'pointer', opacity: item.disabled ? 0.5 : 1, fontFamily: 'inherit' }}>
+              {item.label}
+            </button>
+          ))}
+        </div>, document.body)}
+    </div>
+  )
 }
 
 /** columns: [{ key, label, render?(row) }]. A table on desktop, stacked cards on phones. */

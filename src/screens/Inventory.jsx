@@ -6,6 +6,7 @@ import { broadcastWorkflowChanged } from '../utils/workflowEvents';
 import { colors as C, typography } from '../theme';
 import { notifyError, notifySuccess, notifyWarning } from '../notifications'
 import PaginationBar from '../components/PaginationBar'
+import { ActionsMenu } from '../ui'
 import { usePaged } from '../utils/fetchAll'
 import { insertDrugs, mergePacks, missingInventoryColumns, withoutColumns, planImport, readInventoryFile, toCsv } from '../utils/inventoryImport'
 
@@ -243,6 +244,14 @@ function DrugModal({ drug, onClose, onSave }) {
  });
  const [imageUploading, setImageUploading] = useState(false);
  const [imageSuggestions, setImageSuggestions] = useState([]);
+ const [dragOver, setDragOver] = useState(false);
+ const dropImage = event => {
+ event.preventDefault();
+ setDragOver(false);
+ const file = event.dataTransfer.files?.[0];
+ if (file) uploadImage(file);
+ else notifyWarning('Save the picture to your computer first, then drag the file here.');
+ };
  const set = k => e => setForm(f => ({...f, [k]: e.target.value}));
 
  useEffect(() => {
@@ -262,9 +271,9 @@ function DrugModal({ drug, onClose, onSave }) {
  };
  }, [form.generic_name, form.drug_name]);
 
- const uploadImage = async event => {
- const file = event.target.files?.[0];
- if (!file) return;
+ const uploadImage = async file => {
+ if (!file || imageUploading) return;
+ if (!file.type.startsWith('image/')) { notifyWarning('That is not a picture. Use a JPG, PNG or WebP photo.'); return; }
  setImageUploading(true);
  try {
  const image = await createImageBitmap(file);
@@ -284,7 +293,6 @@ function DrugModal({ drug, onClose, onSave }) {
  notifyError(`Image upload failed: ${error.message || 'Unable to upload image.'}`);
  } finally {
  setImageUploading(false);
- event.target.value = '';
  }
  };
 
@@ -293,7 +301,7 @@ function DrugModal({ drug, onClose, onSave }) {
  const pieceMargin = Number(form.piece_price_kes || 0) - pieceCost;
 
  return (
- <div style={css.overlay}>
+ <div onDragOver={e => { e.preventDefault(); if (!dragOver) setDragOver(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false); }} onDrop={dropImage} style={css.overlay}>
  <div style={css.modal}>
  <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'16px'}}>
  <div style={css.modalH}>{editing ? ' Edit Drug' : ' Add New Drug'}</div>
@@ -382,10 +390,11 @@ function DrugModal({ drug, onClose, onSave }) {
  </div>
 
  <label style={css.lbl}>Drug Pack Photo</label>
- <div style={{display:'flex',alignItems:'center',gap:12,marginBottom:12}}>
+ <div data-testid="photo-drop" style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap',marginBottom:12,padding:10,borderRadius:8,border:`1px dashed ${dragOver ? C.sub : C.border}`,background:dragOver ? 'rgba(128,128,128,0.12)' : 'transparent'}}>
  {form.image_url ? <img src={form.image_url} alt={`${form.drug_name || 'Drug'} pack`} style={{width:64,height:64,objectFit:'contain',border:`1px solid ${C.border}`,borderRadius:7,background:'#fff'}} /> : <div style={{width:64,height:64,display:'grid',placeItems:'center',border:`1px dashed ${C.border}`,borderRadius:7,color:C.muted,fontSize:11}}>No photo</div>}
- <label style={{...css.btn,...css.btnGhost,display:'inline-flex',alignItems:'center',cursor:'pointer'}}>{imageUploading ? 'Uploading...' : 'Upload photo'}<input type="file" accept="image/*" onChange={uploadImage} disabled={imageUploading} style={{display:'none'}} /></label>
+ <label style={{...css.btn,...css.btnGhost,display:'inline-flex',alignItems:'center',cursor:'pointer'}}>{imageUploading ? 'Uploading...' : 'Upload photo'}<input type="file" accept="image/*" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; uploadImage(file); }} disabled={imageUploading} style={{display:'none'}} /></label>
  {form.image_url && <button type="button" style={{...css.btn,...css.btnGhost}} onClick={() => setForm(current => ({...current,image_url:'',image_source:''}))}>Remove photo</button>}
+ <span style={{fontSize:12,color:C.sub}}>{dragOver ? 'Drop it' : 'or drag a photo here'}</span>
  </div>
  {imageSuggestions.length > 0 && <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',marginBottom:12}}><span style={{fontSize:11,color:C.sub}}>Library matches:</span>{imageSuggestions.map(image => <button type="button" key={image.id} title={`${image.generic_name}${image.brand_hint ? ` · ${image.brand_hint}` : ''}`} onClick={() => setForm(current => ({...current,image_url:image.image_url,image_source:'library'}))} style={{padding:3,border:`1px solid ${C.border}`,borderRadius:6,background:'#fff',cursor:'pointer'}}><img src={image.image_url} alt={image.generic_name} style={{width:40,height:40,objectFit:'contain'}} /></button>)}</div>}
 
@@ -677,16 +686,17 @@ export default function DrugInventory() {
  };
 
  // ── Deactivate (soft delete) ──
- const handleDeactivate = async (id) => {
+ const handleDeactivate = async ({ id, drug_name }) => {
  if (!isAdmin) {
  notifyWarning('Only Admin users can remove drugs from inventory.')
  return
  }
- if (!await window.openConfirmDialog('Remove this drug from inventory?')) return;
- await supabase.from('pharmacy_inventory')
+ if (!await window.openConfirmDialog(`Delete ${drug_name} from inventory? Past sales and stock records are kept.`)) return;
+ const { error } = await supabase.from('pharmacy_inventory')
  .update({ is_active: false })
  .eq('id', id)
  .eq('hospital_id', hospitalId); // ✅ scoped
+ if (error) { notifyError('Could not delete: ' + error.message); return }
  loadInventory();
  broadcastWorkflowChanged({ source: 'inventory-remove', id })
  };
@@ -810,8 +820,8 @@ export default function DrugInventory() {
  <table style={css.table}>
  <thead>
  <tr>
- {['Photo','Drug Name','Category','Safety','Stock','Pack','W Price','P Price','Margin','Suggested Order','Supplier','Location','Status',''].map(h=>(
- <th key={h} style={css.th}>{h}</th>
+ {['Photo','Drug Name','Category','Safety','Stock','Pack','W Price','P Price','Margin','Suggested Order','Supplier','Location','Status','Actions'].map(h=>(
+ <th key={h} style={h === 'Actions' ? {...css.th,position:'sticky',right:0,textAlign:'right'} : css.th}>{h}</th>
  ))}
  </tr>
  </thead>
@@ -856,14 +866,12 @@ export default function DrugInventory() {
  </td>
  <td style={{...css.td,fontSize:'12px',color:C.sub}}>{item.supplier||'—'}</td>
  <td style={{...css.td,fontSize:'12px',color:C.sub}}>{item.location||'—'}</td>
- <td style={css.td}><Badge color={status.color} label={status.label}/></td>
- <td style={css.td}>
- <div style={{display:'flex',gap:'6px'}}>
- <button style={{...css.btn,background:'#EFF6FF',color:'#2563EB',padding:'5px 10px',fontSize:'11px'}}
- onClick={()=>{setEditDrug(item);setShowModal(true);}}>Edit</button>
- <button style={{...css.btn,...css.btnDng,padding:'5px 10px',fontSize:'11px'}}
- onClick={()=>handleDeactivate(item.id)} disabled={!isAdmin} title={!isAdmin ? 'Admin only' : ''}>Remove</button>
- </div>
+ <td style={{...css.td,whiteSpace:'nowrap'}}><Badge color={status.color} label={status.label}/></td>
+ <td style={{...css.td,position:'sticky',right:0,background:C.surface,textAlign:'right'}}>
+ <ActionsMenu ariaLabel={`Actions for ${item.drug_name}`} items={[
+ { label: 'Edit', onClick: () => { setEditDrug(item); setShowModal(true); } },
+ { label: 'Delete', danger: true, disabled: !isAdmin, title: isAdmin ? undefined : 'Admin only', onClick: () => handleDeactivate(item) },
+ ]} />
  </td>
  </tr>
  );

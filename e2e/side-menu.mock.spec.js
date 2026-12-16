@@ -1,0 +1,42 @@
+// The menu hides and comes back like the POS: strip, hover or tab, slides away, pin remembered.
+const { test, expect } = require('@playwright/test')
+const { MockSupabase } = require('./support/mockSupabase')
+
+test('side menu hides, reveals and pins', async ({ page }) => {
+  await new MockSupabase().install(page)
+  await page.goto('/#/reports')
+  const menu = page.locator('#rc-sidebar')
+  await expect(page.locator('.rc-topbar-title')).not.toHaveText('')
+  await expect(menu).toBeHidden()
+  expect((await page.locator('.rc-main').boundingBox()).x).toBeLessThan(20)
+  await page.screenshot({ path: 'test-results/menu-hidden.png' })
+
+  await page.mouse.move(4, 400)
+  await expect(menu).toBeVisible()
+  await page.waitForTimeout(250)
+  await page.screenshot({ path: 'test-results/menu-open.png' })
+  await page.mouse.move(800, 400)
+  await expect(menu).toBeHidden()
+
+  await page.getByRole('button', { name: 'Show menu' }).click()
+  await page.getByRole('searchbox', { name: 'Find a screen in the menu' }).fill('invent')
+  await page.mouse.move(800, 400)
+  await page.waitForTimeout(600)
+  await expect(menu).toBeVisible() // still typing
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/inventory/)
+  await page.mouse.click(800, 500)
+  await expect(menu).toBeHidden()
+
+  await page.mouse.move(4, 400)
+  await page.getByRole('button', { name: 'Keep menu open' }).click()
+  await page.mouse.move(800, 400)
+  await page.waitForTimeout(500)
+  await expect(menu).toBeVisible()
+  expect((await page.locator('.rc-main').boundingBox()).x).toBeGreaterThan(200)
+  await page.reload()
+  await expect(menu).toBeVisible()
+  await page.getByRole('button', { name: 'Auto-hide menu' }).click()
+  await page.mouse.move(800, 400)
+  await expect(menu).toBeHidden()
+})

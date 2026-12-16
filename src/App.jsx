@@ -14,6 +14,7 @@ import useOnlineSync from './hooks/useOnlineSync'
 import SyncIndicator from './components/SyncIndicator'
 import HelpCentre from './components/HelpCentre'
 import NavGroups from './components/NavGroups'
+import SideMenu from './components/SideMenu'
 import PhoneTabBar from './components/PhoneTabBar'
 import PhoneEnhancer from './components/PhoneEnhancer'
 import { useNarrow } from './ui'
@@ -415,6 +416,7 @@ function AppShell() {
   // Phones / tablets: the sidebar is a slide-in drawer, closed whenever the page changes.
   const [navOpen, setNavOpen] = useState(false)
   const phone = useNarrow(720)
+  const narrow = useNarrow(900)
   useEffect(() => { setNavOpen(false) }, [location.pathname])
 
 
@@ -1237,15 +1239,13 @@ function AppShell() {
       <div style={styles.container}>
         <style>{RESPONSIVE_CSS}</style>
         {navOpen && <div className="rc-nav-backdrop" onClick={() => setNavOpen(false)} aria-hidden="true" />}
-        <aside id="rc-sidebar" className={`rc-sidebar${navOpen ? ' open' : ''}`} style={styles.sidebar} aria-label="Main menu">
-          <div style={styles.logoArea}>
+        <SideMenu narrow={narrow} drawerOpen={navOpen} style={styles.sidebar} headerStyle={styles.logoArea} header={<>
             <img src={hospitalProfile.logoBase64 || loginBranding?.logoBase64 || HMS_LOGO_SRC} alt="RemedacareHMS logo" style={styles.brandLogo} />
             <div style={{ minWidth: 0 }}>
               <p style={styles.logoText}>REMEDACARE HMS</p>
               <p style={styles.logoSub}>{effectiveHospitalName || 'Hospital workspace'}</p>
             </div>
-          </div>
-
+          </>}>
           <div style={styles.nav}>
             <NavGroups
               groups={[
@@ -1270,7 +1270,7 @@ function AppShell() {
               ↩
             </button>
           </div>
-        </aside>
+        </SideMenu>
 
         <main className="rc-main" style={styles.main}>
           <div className="rc-topbar" style={styles.topbar}>
