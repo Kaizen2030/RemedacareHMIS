@@ -75,6 +75,7 @@ export default function Patients() {
  const [visits, setVisits] = useState([])
  const [allPatients, setAllPatients] = useState([])
  const [patientPage, setPatientPage] = useState(1)
+ const [registrySearch, setRegistrySearch] = useState('')
  const [patientTotal, setPatientTotal] = useState(0)
  const [patientLoading, setPatientLoading] = useState(false)
  const [doctors, setDoctors] = useState([])
@@ -244,7 +245,16 @@ useEffect(() => {
 useEffect(() => {
  if (!hospitalId) return
  fetchPatientPage(patientPage)
-}, [hospitalId, patientPage])
+}, [hospitalId, patientPage, registrySearch]) // eslint-disable-line react-hooks/exhaustive-deps
+
+// The registry searches every patient in the database, not only the page on screen (500+ patients).
+useEffect(() => {
+ const t = setTimeout(() => {
+  const next = view === 'registry' ? search.trim() : ''
+  if (next !== registrySearch) { setPatientPage(1); setRegistrySearch(next) }
+ }, 300)
+ return () => clearTimeout(t)
+}, [search, view]) // eslint-disable-line react-hooks/exhaustive-deps
 
  async function fetchChronicPatientMeta() {
   const { data, error } = await supabase
@@ -493,12 +503,17 @@ useEffect(() => {
  setPatientLoading(true)
  const from = (page - 1) * PAGE_SIZE
  const to = page * PAGE_SIZE - 1
- const { data, count, error } = await supabase
+ let query = supabase
  .from('patients')
  .select('*', { count: 'exact' })
  .eq('hospital_id', hospitalId)
  .order('created_at', { ascending: false })
  .range(from, to)
+ if (registrySearch) {
+  const q = registrySearch.replace(/[%,()*]/g, ' ').trim()
+  if (q) query = query.or(['full_name', 'phone', 'patient_number', 'national_id'].map(c => `${c}.ilike.%${q}%`).join(','))
+ }
+ const { data, count, error } = await query
  if (error) {
  console.error('fetchPatientPage error:', error.message)
  setAllPatients([])
@@ -1807,7 +1822,7 @@ const referWard = wards.find(w => w.id === refer_ward)
    )}
    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', marginTop: '14px', flexWrap: 'wrap' }}>
     <div style={{ fontSize: 12, color: '#555' }}>
-     {patientLoading ? 'Loading patient registry...' : `Showing ${filteredPatients.length} of ${patientTotal || 0} registered patients`}
+     {patientLoading ? 'Loading patient registry...' : `Showing ${filteredPatients.length} of ${patientTotal || 0} ${registrySearch ? 'matching' : 'registered'} patients · page ${patientPage} of ${Math.max(1, Math.ceil((patientTotal || 0) / PAGE_SIZE))}`}
     </div>
     <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
      <button
