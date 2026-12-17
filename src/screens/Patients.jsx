@@ -13,6 +13,7 @@ import { openRadiologyReportPrintWindow } from '../utils/radiology'
 import { isSelfPayMethod, notifySentToCashier, unpaidInvoiceFields } from '../utils/payments/invoices'
 import { notifyError, notifySuccess, notifyWarning } from '../notifications'
 import { NetworkPatientImport, PatientNetworkPanel } from './patients/NetworkTools'
+import QueueBoard from './patients/QueueBoard'
 import { useNarrow } from '../ui'
 
 /*
@@ -86,6 +87,7 @@ export default function Patients() {
  const [search, setSearch] = useState('')
  const [searchDraft, setSearchDraft] = useState('')
  const [filterStatus, setFilterStatus] = useState('All')
+ const [phoneLimit, setPhoneLimit] = useState(20)
  const [dateRange, setDateRange] = useState('today')
  const [registryFilters, setRegistryFilters] = useState(REGISTRY_FILTER_DEFAULTS)
 const [recentPatients, setRecentPatients] = useState([])
@@ -417,7 +419,7 @@ useEffect(() => {
    .order('created_at', { ascending: false })
    .limit(50)
   const nextSequence = (data || []).reduce((max, row) => {
-   const match = String(row.patient_number || '').match(/RMC-\d{4}-(\d{4})$/)
+   const match = String(row.patient_number || '').match(/RMC-\d{4}-(\d{4,})$/)
    return Math.max(max, match ? Number(match[1]) : 0)
   }, 0) + 1
   return `${prefix}${String(nextSequence).padStart(4, '0')}`
@@ -661,11 +663,25 @@ async function handleRegister() {
   }),
   hospital_id: hospitalId,
  }
- const { data: np, error } = await executeWithFallback(
+ let np = null, error = null
+ for (let attempt = 0; attempt < 4; attempt += 1) {   // a number taken a moment ago by another desk: take the next one
+  ;({ data: np, error } = await executeWithFallback(
   () => supabase.from('patients').insert(patientPayload).select().single(),
   async () => supabase.from('patients').insert(omitKeys(patientPayload, ['huduma_number', 'insurance_member_number', 'insurer_name', 'sha_member_no'])).select().single(),
- )
+  ))
+  if (!(error && (error.code === '23505' || /duplicate/i.test(error.message || '')) && /patient_number/i.test(error.message || error.details || '') && !regForm.patient_number)) break
+  patientPayload.patient_number = await getNextPatientNumber()
+ }
  if (error) { notifyError('Error: ' + error.message); setSaving(false); return }
+ // Two desks registering at the same moment can pick the same number: the later record takes a fresh one.
+ if (np?.patient_number && !regForm.patient_number) {
+  const { data: clash } = await supabase.from('patients').select('id').eq('hospital_id', hospitalId).eq('patient_number', np.patient_number).neq('id', np.id).limit(5)
+  if ((clash || []).some(other => String(other.id) < String(np.id))) {
+   const fresh = await getNextPatientNumber()
+   const { error: renumberErr } = await supabase.from('patients').update({ patient_number: fresh }).eq('id', np.id).eq('hospital_id', hospitalId)
+   if (!renumberErr) np.patient_number = fresh
+  }
+ }
  patientId = np.id
  patientRecord = np
  }
@@ -1252,6 +1268,18 @@ const referWard = wards.find(w => w.id === refer_ward)
  const detailChronicRecords = showDetail?.chronicRecords || []
  const focusVisit = detailTimeline.find(item => item.id === showDetail?.highlightedVisitId) || detailTimeline[0] || null
 
+ // ── one next step per visit, for the signed-in role ──────────────────────
+ const STEP_LABEL = { Vitals: 'Record vitals', Doctor: 'See patient', Lab: 'Lab request', Pharmacy: 'Pharmacy', 'Admission Requested': 'Assign bed', Admitted: 'Discharge' }
+ const STEP_ALLOWED = { Vitals: canVitals, Doctor: canDoctor, Lab: canLab, Pharmacy: canPharmacy, 'Admission Requested': canAdmit, Admitted: canDischarge }
+ const myStages = Object.keys(STEP_ALLOWED).filter(st => STEP_ALLOWED[st])
+ function openVisitStep(visit) {
+  const blankPharma = outcome => ({prescription:'',outcome,ward_id:'',bed_id:'',discharge_notes:'',refer_department:'',refer_ward:''})
+  if (visit.status==='Vitals') { setShowVitals(visit); setVitalsForm({weight_kg:'',height_cm:'',bp_systolic:'',bp_diastolic:'',pulse_bpm:'',temperature_c:'',oxygen_sat:'',respiratory_rate:'',blood_sugar:'',recorded_by:''}) }
+  else if (visit.status==='Doctor') { setShowDoctor(visit); setDoctorForm({doctor_id:'',doctor_name:visit.assigned_doctor_name||'',speciality:visit.speciality||'',notes:''}) }
+  else if (visit.status==='Lab') { setShowLab(visit); setLabSelectedTests([]); setLabCategory('Haematology'); setLabPriority('Routine'); setLabNotes(''); setLabCustomTest('') }
+  else if (['Pharmacy','Admission Requested','Admitted'].includes(visit.status)) { setShowPharmacy(visit); setPharmaForm(blankPharma(visit.status==='Admission Requested'?'Admitted':'Outpatient')); setWardBeds([]); fetchWards(); loadVisitPrescriptions(visit.id) }
+ }
+
  // ── loading ───────────────────────────────────────────────────────────────
  if (loading) return (
  <div style={s.loadWrap}><div style={s.spinner}/><p style={{color:'#0F6E56',marginTop:12}}>Loading...</p></div>
@@ -1355,22 +1383,6 @@ const referWard = wards.find(w => w.id === refer_ward)
   </div>
  </div>
  )}
- {view==='queue' && !phone && (
- <div style={s.pipeline}>
- {[...STEPS,'Admitted','All'].map(st=>{
- const cnt = st==='All' ? visits.length : (statusCounts[st]||0)
- const sc = STEP_COLORS[st] || {bg:'#f0f0f0',color:'#333'}
- const active = filterStatus===st
- return (
- <div key={st} style={{...s.pipeStep,...(active?s.pipeActive:{})}} onClick={()=>setFilterStatus(active?'All':st)}>
- <div style={{...s.pipeCount,background:sc.bg,color:sc.color}}>{cnt}</div>
- <div style={s.pipeLabel}>{st}</div>
- </div>
- )
- })}
- </div>
- )}
-
  {/* ── SEARCH BAR ─────────────────────────────────────────────────────── */}
  <div style={s.searchWrap}>
  <span style={s.searchIcon}><MIcon name="search" size={16}/></span>
@@ -1382,7 +1394,13 @@ const referWard = wards.find(w => w.id === refer_ward)
  </div>
 
  {/* ══ QUEUE VIEW ════════════════════════════════════════════════════════ */}
- {view==='queue' && (
+ {view==='queue' && !phone && (
+  <QueueBoard visits={visits} shown={filteredVisits} filterStatus={filterStatus} setFilterStatus={setFilterStatus} myStages={myStages}
+   canStep={st => Boolean(STEP_ALLOWED[st])} stepLabel={st => STEP_LABEL[st] || ''} onStep={openVisitStep}
+   onOpen={visit => openPatientTimeline(visit, visit.id)} onChronic={openChronicDiseaseWorkspace} canChronic={canViewChronicDisease}
+   hasChronic={p => Boolean(chronicPatientMap[p.id]?.conditions?.length || p.chronic_conditions)} />
+ )}
+ {view==='queue' && phone && (
  filteredVisits.length===0
  ? <div style={phone ? s.mEmpty : s.empty}>
  <svg width="96" height="84" viewBox="0 0 96 84" fill="none" aria-hidden="true">
@@ -1398,7 +1416,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  {canRegister && <button type="button" style={s.mCheckIn} onClick={openRegister}><MIcon name="plus" size={16}/>Check in patient</button>}
  </div>
  : <div style={s.queueList}>
- {filteredVisits.map((visit,i)=>{
+ {filteredVisits.slice(0, phoneLimit).map((visit,i)=>{
  const p = visit.patients || {}
  const sc = STEP_COLORS[visit.status] || STEP_COLORS.Completed
  const stepIdx = STEPS.indexOf(visit.status)
@@ -1538,6 +1556,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  </div>
  )
  })}
+ {filteredVisits.length > phoneLimit && <button type="button" style={{...s.actionBtn,alignSelf:"center",padding:"10px 18px"}} onClick={()=>setPhoneLimit(n=>n+20)}>Show 20 more ({filteredVisits.length - phoneLimit} left)</button>}
  </div>
  )}
 
