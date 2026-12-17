@@ -1,3 +1,6 @@
+import StaffJobFields from '../components/StaffJobFields'
+import { saveDroppingMissing } from '../utils/saveTolerant'
+import { ACCESS_HINTS, ACCESS_ROLES, jobTitleInfo, registrationBodyFor } from '../data/hospitalWorkforce'
 import { useEffect, useState, useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
 import SkeletonLoader from '../components/SkeletonLoader'
@@ -330,7 +333,7 @@ function Avatar({ name, size = 36, cat }) {
 /* ══════════════════════════════════════════════════════════════════
  STAFF MODAL
 ══════════════════════════════════════════════════════════════════ */
-function StaffModal({ staff, allStaff, departmentOptions, onClose, onSave, saving }) {
+function StaffModal({ staff, allStaff, departmentOptions, departmentRecords = [], onClose, onSave, saving }) {
  const editing = !!staff?.id
  const [section, setSection] = useState('personal')
  const [form, setForm] = useState({
@@ -343,7 +346,10 @@ function StaffModal({ staff, allStaff, departmentOptions, onClose, onSave, savin
   phone: staff?.phone || '',
   email: staff?.email || '',
   address: staff?.address || '',
-  role: staff?.role || '',
+  role: staff?.role || (staff?.id ? '' : 'Nurse'),
+  job_title: staff?.job_title || (staff?.role && !ACCESS_ROLES.includes(staff.role) ? staff.role : ''),
+  section: staff?.section || '',
+  staff_level: staff?.staff_level || '',
   role_category: staff?.role_category || '',
   department: staff?.department || '',
   speciality: staff?.speciality || '',
@@ -404,51 +410,32 @@ function StaffModal({ staff, allStaff, departmentOptions, onClose, onSave, savin
        <div style={css.sectionHd}>Personal Information</div>
        <div style={css.grid2}>
         <div><label style={css.lbl}>Full Name *</label><input style={css.input} placeholder="Full legal name" value={form.full_name} onChange={set('full_name')} /></div>
-        <div><label style={css.lbl}>Gender</label><select style={{...css.input, background:'#FAFBFD', color:C.sub}} value={form.gender} onChange={set('gender')} disabled><option value="">Select...</option>{GENDERS.map(g => <option key={g}>{g}</option>)}</select></div>
+        <div><label style={css.lbl}>Gender</label><select style={css.input} value={form.gender} onChange={set('gender')}><option value="">Select...</option>{GENDERS.map(g => <option key={g}>{g}</option>)}</select></div>
        </div>
        <div style={css.grid2}>
-        <div><label style={css.lbl}>Date of Birth</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} type="date" value={form.date_of_birth} onChange={set('date_of_birth')} readOnly /></div>
-        <div><label style={css.lbl}>National ID / Passport No</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} placeholder="e.g. 12345678" value={form.national_id} onChange={set('national_id')} readOnly /></div>
+        <div><label style={css.lbl}>Date of Birth</label><input style={css.input} type="date" value={form.date_of_birth} onChange={set('date_of_birth')} /></div>
+        <div><label style={css.lbl}>National ID / Passport No</label><input style={css.input} placeholder="e.g. 12345678" value={form.national_id} onChange={set('national_id')} /></div>
        </div>
        <div style={css.grid2}>
         <div><label style={css.lbl}>Phone *</label><input style={css.input} placeholder="07XXXXXXXX" value={form.phone} onChange={set('phone')} /></div>
-        <div><label style={css.lbl}>Email</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} placeholder="staff@hospital.co.ke" value={form.email} onChange={set('email')} readOnly /></div>
+        <div><label style={css.lbl}>Email</label><input style={css.input} placeholder="staff@hospital.co.ke" value={form.email} onChange={set('email')} readOnly={editing} title={editing ? 'The email is the sign-in; change it in Settings → Staff & Users' : undefined} /></div>
        </div>
-       <div><label style={css.lbl}>KRA PIN</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} placeholder="A000XXXXXXXB" value={form.kra_pin} onChange={set('kra_pin')} readOnly /></div>
-       <div><label style={css.lbl}>Residential Address</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} placeholder="Street, Estate, Town" value={form.address} onChange={set('address')} readOnly /></div>
+       <div><label style={css.lbl}>KRA PIN</label><input style={css.input} placeholder="A000XXXXXXXB" value={form.kra_pin} onChange={set('kra_pin')} /></div>
+       <div><label style={css.lbl}>Residential Address</label><input style={css.input} placeholder="Street, Estate, Town" value={form.address} onChange={set('address')} /></div>
       </>
      )}
      {section === 'professional' && (
       <>
        <div style={css.sectionHd}>Professional Details</div>
-       <div style={css.grid2}>
-        <div>
-         <label style={css.lbl}>Role / Designation *</label>
-         <select style={{...css.input, background:'#FAFBFD', color:C.sub}} value={form.role} onChange={set('role')} disabled>
-          <option value="">— Select Role —</option>
-          {Object.entries(ROLE_CATEGORIES).map(([cat, roles]) => (
-           <optgroup key={cat} label={cat}>{roles.map(r => <option key={r} value={r}>{r}</option>)}</optgroup>
-          ))}
-         </select>
-        </div>
-        <div><label style={css.lbl}>Role Category (auto-filled)</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} value={form.role_category} readOnly /></div>
-       </div>
-       <div style={css.grid2}>
-        <div>
-         <label style={css.lbl}>Department *</label>
-         <select style={{...css.input, background:'#FAFBFD', color:C.sub}} value={form.department} onChange={set('department')} disabled>
-          <option value="">— Select Department —</option>
-          {departmentOptions.map(d => <option key={d}>{d}</option>)}
-         </select>
-        </div>
-        <div><label style={css.lbl}>Speciality (if applicable)</label><input style={css.input} placeholder="e.g. Cardiology, ICU, Trauma" value={form.speciality} onChange={set('speciality')} /></div>
-       </div>
+       <StaffJobFields value={form} departments={[...departmentRecords.map(d => ({ name: d.name, sections: d.sections })), ...departmentOptions.filter(n => !departmentRecords.some(d => d.name === n)).map(name => ({ name }))]}
+        roles={ACCESS_ROLES.filter(r => r !== 'Admin')} roleHints={ACCESS_HINTS} inputStyle={css.input} labelStyle={css.lbl}
+        onChange={patch => setForm(f => { const u = { ...f, ...patch }; if ('job_title' in patch) { const info = jobTitleInfo(patch.job_title); if (info) { u.role_category = info.category; u.registration_body = registrationBodyFor(patch.job_title) } } return u })} />
        <div style={{background:C.blueL, border:`1px solid ${C.blue}22`, borderRadius:'7px', padding:'10px 14px', marginBottom:'14px', fontSize:'11px', color:C.blue}}>
         🏛 Registration Body: <strong>{form.registration_body || '— auto-filled when role is selected —'}</strong>
        </div>
        <div style={css.grid2}>
-        <div><label style={css.lbl}>Registration Number</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} placeholder="e.g. KMPDC/2019/0812" value={form.registration_no} onChange={set('registration_no')} readOnly /></div>
-        <div><label style={css.lbl}>Registration Expiry Date</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} type="date" value={form.registration_expiry} onChange={set('registration_expiry')} readOnly /></div>
+        <div><label style={css.lbl}>Registration Number</label><input style={css.input} placeholder="e.g. KMPDC/2019/0812" value={form.registration_no} onChange={set('registration_no')} /></div>
+        <div><label style={css.lbl}>Registration Expiry Date</label><input style={css.input} type="date" value={form.registration_expiry} onChange={set('registration_expiry')} /></div>
        </div>
        {form.registration_expiry && (() => {
         const days = daysUntil(form.registration_expiry)
@@ -468,15 +455,15 @@ function StaffModal({ staff, allStaff, departmentOptions, onClose, onSave, savin
       <>
        <div style={css.sectionHd}>Employment & Payroll</div>
        <div style={css.grid3}>
-        <div><label style={css.lbl}>Employment Type</label><select style={{...css.input, background:'#FAFBFD', color:C.sub}} value={form.employment_type} onChange={set('employment_type')} disabled>{EMPLOYMENT_TYPES.map(t => <option key={t}>{t}</option>)}</select></div>
-        <div><label style={css.lbl}>Start Date</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} type="date" value={form.start_date} onChange={set('start_date')} readOnly /></div>
-        <div><label style={css.lbl}>Contract End (if applicable)</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} type="date" value={form.contract_end_date} onChange={set('contract_end_date')} readOnly /></div>
+        <div><label style={css.lbl}>Employment Type</label><select style={css.input} value={form.employment_type} onChange={set('employment_type')}>{EMPLOYMENT_TYPES.map(t => <option key={t}>{t}</option>)}</select></div>
+        <div><label style={css.lbl}>Start Date</label><input style={css.input} type="date" value={form.start_date} onChange={set('start_date')} /></div>
+        <div><label style={css.lbl}>Contract End (if applicable)</label><input style={css.input} type="date" value={form.contract_end_date} onChange={set('contract_end_date')} /></div>
        </div>
        <div style={css.grid2}>
-        <div><label style={css.lbl}>Gross Salary (KES / month)</label><input style={{...css.input, background:'#FAFBFD', color:C.sub}} type="number" placeholder="e.g. 80000" value={form.salary_kes} onChange={set('salary_kes')} readOnly /></div>
+        <div><label style={css.lbl}>Gross Salary (KES / month)</label><input style={css.input} type="number" placeholder="e.g. 80000" value={form.salary_kes} onChange={set('salary_kes')} /></div>
         <div>
          <label style={css.lbl}>Reporting To</label>
-         <select style={{...css.input, background:'#FAFBFD', color:C.sub}} value={form.reporting_to} onChange={set('reporting_to')} disabled>
+         <select style={css.input} value={form.reporting_to} onChange={set('reporting_to')}>
           <option value="">— None / Top Level —</option>
           {allStaff.filter(s => s.department && s.department === form.department && s.id !== staff?.id).length > 0 && (
            <optgroup label={` ${form.department || 'Same Dept'}`}>
@@ -492,10 +479,10 @@ function StaffModal({ staff, allStaff, departmentOptions, onClose, onSave, savin
         </div>
        </div>
        <div style={css.grid2}>
-        <div><label style={css.lbl}>Current Shift</label><select style={{...css.input, background:'#FAFBFD', color:C.sub}} value={form.current_shift} onChange={set('current_shift')} disabled>{SHIFT_OPTIONS.map(s => <option key={s}>{s}</option>)}</select></div>
-        <div><label style={css.lbl}>Staff Status</label><select style={{...css.input, background:'#FAFBFD', color:C.sub}} value={form.status} onChange={set('status')} disabled>{STATUS_OPTIONS.map(s => <option key={s}>{s}</option>)}</select></div>
+        <div><label style={css.lbl}>Current Shift</label><select style={css.input} value={form.current_shift} onChange={set('current_shift')}>{SHIFT_OPTIONS.map(s => <option key={s}>{s}</option>)}</select></div>
+        <div><label style={css.lbl}>Staff Status</label><select style={css.input} value={form.status} onChange={set('status')}>{STATUS_OPTIONS.map(s => <option key={s}>{s}</option>)}</select></div>
        </div>
-       <div><label style={css.lbl}>Notes / Additional Info</label><textarea style={{...css.input, height:'60px', resize:'vertical', background:'#FAFBFD', color:C.sub}} placeholder="Any additional notes..." value={form.notes} onChange={set('notes')} readOnly /></div>
+       <div><label style={css.lbl}>Notes / Additional Info</label><textarea style={{...css.input, height:'60px', resize:'vertical', background:'#FAFBFD', color:C.sub}} placeholder="Any additional notes..." value={form.notes} onChange={set('notes')} /></div>
       </>
      )}
     </div>
@@ -507,7 +494,7 @@ function StaffModal({ staff, allStaff, departmentOptions, onClose, onSave, savin
       <button style={{...css.btn,...css.btnBlue}} onClick={() => setSection(s => s === 'personal' ? 'professional' : 'employment')}>Next →</button>
      ) : (
       <button style={{...css.btn,...css.btnPri}} onClick={() => onSave(form, staff?.id)} disabled={saving}>
-       {saving ? 'Saving...' : ' Update Staff'}
+       {saving ? 'Saving...' : editing ? 'Update staff' : '+ Add staff'}
       </button>
      )}
     </div>
@@ -877,16 +864,32 @@ export default function HRStaff({ onNavigateDepartment }) {
  }
 
  async function handleSave(form, id) {
-  if (!id) return notifyInfo('Create new staff accounts from Settings → Staff & Users.')
-  if (!form.full_name || !form.phone) return notifyWarning('Full name and phone are required.')
+  if (!form.full_name?.trim() || !form.phone?.trim()) return notifyWarning('Full name and phone are required.')
+  if (!form.job_title?.trim() && !form.role) return notifyWarning('Pick a job title.')
   setSaving(true)
-  const payload = {
-   full_name: form.full_name,
-   phone: form.phone,
-   speciality: form.speciality || null,
+  const info = jobTitleInfo(form.job_title)
+  const base = {
+   full_name: form.full_name.trim(), phone: form.phone.trim(), email: form.email?.trim() || null, gender: form.gender || null,
+   date_of_birth: form.date_of_birth || null, national_id: form.national_id || null, kra_pin: form.kra_pin || null, address: form.address || null,
+   role: form.role || info?.access || 'Support Staff', role_category: info?.category || form.role_category || null, department: form.department || null,
+   speciality: form.speciality || null, registration_body: form.registration_body || null, registration_no: form.registration_no || null,
+   registration_expiry: form.registration_expiry || null, employment_type: form.employment_type || null, start_date: form.start_date || null,
+   contract_end_date: form.contract_end_date || null, salary_kes: form.salary_kes === '' ? null : Number(form.salary_kes), pay_grade: form.pay_grade || null,
+   reporting_to: form.reporting_to || null, current_shift: form.current_shift || null, status: form.status || 'Active', notes: form.notes || null,
   }
-  const { error } = await supabase.from('staff').update(payload).eq('id', id).eq('hospital_id', hospitalId)
+  const newer = { job_title: form.job_title?.trim() || null, section: form.section?.trim() || null, staff_level: form.staff_level || null }
+  const run = (row) => id
+   ? supabase.from('staff').update(row).eq('id', id).eq('hospital_id', hospitalId)
+   : supabase.from('staff').insert({ ...row, hospital_id: hospitalId, staff_no: form.staff_no || genStaffNo() })
+  // an older database may lack some columns: those are skipped; without job_title the title is kept in role as before
+  let { error, dropped } = await saveDroppingMissing(run, { ...base, ...newer })
+  if (!error && dropped.includes('job_title') && newer.job_title) ({ error } = await (id ? supabase.from('staff').update({ role: newer.job_title }).eq('id', id).eq('hospital_id', hospitalId) : { error: null }))
   if (error) { notifyError('Error: ' + error.message); setSaving(false); return }
+  if (!id && form.email?.trim()) {
+   const { error: inviteErr } = await supabase.auth.signInWithOtp({ email: form.email.trim(), options: { shouldCreateUser: true, emailRedirectTo: window.location.origin, data: { full_name: base.full_name, hospital_id: hospitalId, role: base.role } } })
+   if (inviteErr) notifyWarning(`Saved. The sign-in invite was not sent: ${inviteErr.message}`)
+   else notifyInfo(`Saved. A sign-in link was sent to ${form.email.trim()}.`)
+  }
   setShowModal(false); setEditStaff(null)
   await fetchAll(); setSaving(false)
  }
@@ -984,9 +987,7 @@ export default function HRStaff({ onNavigateDepartment }) {
      <div><h1 style={css.h1}>HR & Staff</h1></div>
      <div style={{ display:'flex', gap:'8px', flexWrap:'wrap', alignItems:'center' }}>
       {canViewPayroll && tab !== 'payroll' && <button type="button" style={{...css.btn,...css.btnPri}} onClick={() => setTab('payroll')}>Open Payroll</button>}
-      <div style={{ background:C.blueL, border:`1px solid ${C.blue}22`, borderRadius:'8px', padding:'10px 14px', fontSize:'12px', color:C.blue, maxWidth:'320px' }}>
-       To add new staff members and give them app access, go to Settings → Staff & Users.
-      </div>
+      {(isAdmin || resolveRole(userRole) === 'HR') && <button type="button" style={{...css.btn,...css.btnPri}} onClick={() => { setEditStaff(null); setShowModal(true) }}>+ Add staff</button>}
      </div>
     </div>
 
@@ -1047,7 +1048,7 @@ export default function HRStaff({ onNavigateDepartment }) {
        </select>
        <select style={css.select} value={catFilter} onChange={e => setCatFilter(e.target.value)}>
         <option value="all">All Categories</option>
-        {Object.keys(ROLE_CATEGORIES).map(c => <option key={c}>{c}</option>)}
+        {[...new Set([...Object.keys(ROLE_CATEGORIES), ...staff.map(x => x.role_category).filter(Boolean)])].map(c => <option key={c}>{c}</option>)}
        </select>
        <select style={css.select} value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
         <option value="all">All Statuses</option>
@@ -1332,7 +1333,7 @@ export default function HRStaff({ onNavigateDepartment }) {
     </div>
    )}
 
-   {showModal && <StaffModal staff={editStaff} allStaff={staff} departmentOptions={departmentOptions} onClose={() => { setShowModal(false); setEditStaff(null) }} onSave={handleSave} saving={saving} />}
+   {showModal && <StaffModal staff={editStaff} allStaff={staff} departmentOptions={departmentOptions} departmentRecords={configuredDepartments} onClose={() => { setShowModal(false); setEditStaff(null) }} onSave={handleSave} saving={saving} />}
    {viewStaff && <ViewModal s={viewStaff} allStaff={staff} onClose={() => setViewStaff(null)} onEdit={() => { setEditStaff(viewStaff); setViewStaff(null); setShowModal(true) }} />}
    <DepartmentModal visible={showDeptModal} form={departmentForm} onClose={() => setShowDeptModal(false)} onChange={(key, value) => setDepartmentForm(f => ({ ...f, [key]: value }))} onSave={handleSaveDepartment} saving={deptSaving} />
 

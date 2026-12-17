@@ -688,7 +688,9 @@ const ROW = { padding: '6px 12px', verticalAlign: 'middle' } // compact rows for
 function StaffSection({ staff, full = false }) {
   const [q, setQ] = useState('')
   const [role, setRole] = useState('')
+  const [unit, setUnit] = useState('')
   const [page, setPage] = useState(0)
+  const units = useMemo(() => [...new Set(staff.map(s => String(s.section || '').trim()).filter(Boolean))].sort(), [staff])
   const counts = useMemo(() => {
     const c = {}
     staff.forEach(s => { const g = staffRoleGroup(s); c[g] = (c[g] || 0) + 1 })
@@ -698,17 +700,18 @@ function StaffSection({ staff, full = false }) {
     const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
     return staff
       .filter(s => !role || staffRoleGroup(s) === role)
+      .filter(s => !unit || String(s.section || '').trim() === unit)
       .filter(s => words.every(w => `${s.full_name || ''} ${s.job_title || ''} ${s.role || ''}`.toLowerCase().includes(w)))
       .sort((a, b) => ROLE_GROUPS.indexOf(staffRoleGroup(a)) - ROLE_GROUPS.indexOf(staffRoleGroup(b)) || String(a.full_name || '').localeCompare(String(b.full_name || '')))
-  }, [staff, q, role])
-  useEffect(() => { setPage(0) }, [q, role])
+  }, [staff, q, role, unit])
+  useEffect(() => { setPage(0) }, [q, role, unit])
 
   if (staff.length === 0) return <EmptyState message="No staff assigned to this department." />
   const pages = Math.max(1, Math.ceil(filtered.length / STAFF_PAGE))
   const shown = filtered.slice(page * STAFF_PAGE, page * STAFF_PAGE + STAFF_PAGE)
   return (
     <>
-      {(staff.length > 12 || counts.length > 1) && (
+      {(staff.length > 12 || counts.length > 1 || units.length > 0) && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
           <div role="group" aria-label="Filter staff by role" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {[['', staff.length], ...counts].map(([g, n]) => (
@@ -716,6 +719,9 @@ function StaffSection({ staff, full = false }) {
                 style={{ ...css.backBtn, padding: '4px 10px', fontSize: 12.5, ...(role === g ? { background: '#0F6E56', color: '#fff', borderColor: '#0F6E56' } : {}) }}>{g || 'All'} ({n})</button>
             ))}
           </div>
+          {units.length > 0 && <select aria-label="Section" value={unit} onChange={e => setUnit(e.target.value)} style={{ padding: '5px 8px', border: '1px solid #D0D5DD', borderRadius: 8, fontSize: 12.5 }}>
+            <option value="">All sections</option>{units.map(u => <option key={u} value={u}>{u} ({staff.filter(s => String(s.section || '').trim() === u).length})</option>)}
+          </select>}
           {staff.length > 12 && <input type="search" aria-label="Search staff" placeholder="Search name or title" value={q} onChange={e => setQ(e.target.value)}
             style={{ marginLeft: 'auto', padding: '6px 10px', border: '1px solid #D0D5DD', borderRadius: 8, fontSize: 13, minWidth: 200 }} />}
         </div>
@@ -723,12 +729,13 @@ function StaffSection({ staff, full = false }) {
       {filtered.length === 0 ? <EmptyState message="No staff match this search." /> : (
         <div style={{ overflowX: 'auto' }}>
           <table style={css.table}>
-            <thead><tr>{['Name', 'Role', 'Status', 'Shift', ...(full ? ['Phone'] : [])].map(h => <th key={h} style={css.th}>{h}</th>)}</tr></thead>
+            <thead><tr>{['Name', 'Role', ...(units.length ? ['Section'] : []), 'Status', 'Shift', ...(full ? ['Phone'] : [])].map(h => <th key={h} style={css.th}>{h}</th>)}</tr></thead>
             <tbody>
               {shown.map(s => (
                 <tr key={s.id}>
                   <td style={{ ...css.td, ...ROW, fontWeight: 700 }}>{s.full_name}</td>
-                  <td style={{ ...css.td, ...ROW }}>{s.job_title || s.role || '—'}</td>
+                  <td style={{ ...css.td, ...ROW }}>{s.job_title || s.role || '—'}{['Intern', 'Student / attachment'].includes(s.staff_level) && !/intern|student/i.test(s.job_title || '') ? <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: '#175CD3' }}>{s.staff_level === 'Intern' ? 'Intern' : 'Student'}</span> : null}</td>
+                  {units.length > 0 && <td style={{ ...css.td, ...ROW }}>{s.section || '—'}</td>}
                   <td style={{ ...css.td, ...ROW }}><StatusPill status={s.status} /></td>
                   <td style={{ ...css.td, ...ROW }}>{s.current_shift || '—'}</td>
                   {full && <td style={{ ...css.td, ...ROW }}>{s.phone || '—'}</td>}

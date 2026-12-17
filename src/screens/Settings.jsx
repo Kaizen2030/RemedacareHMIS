@@ -12,19 +12,14 @@ import SettingsConfiguration from './settings/SettingsConfiguration'
 import SettingsFhir from './settings/SettingsFhir'
 import SettingsPortal from './settings/SettingsPortal'
 import { canonicalDepartmentName, findExistingDepartment } from '../utils/departmentNames'
-import JobTitlePicker from '../components/JobTitlePicker'
-import { CATALOGUE_DEPARTMENTS, jobTitleInfo } from '../data/hospitalWorkforce'
+import StaffJobFields from '../components/StaffJobFields'
+import { saveDroppingMissing } from '../utils/saveTolerant'
+import { ACCESS_HINTS, ACCESS_ROLES, CATALOGUE_DEPARTMENTS, jobTitleInfo, sectionsFor } from '../data/hospitalWorkforce'
 
 const CURRENCIES = ['KES — Kenyan Shilling','UGX — Ugandan Shilling','TZS — Tanzanian Shilling','USD — US Dollar','GBP — British Pound','EUR — Euro']
-// access roles: what a person can open. The job title (any of ~400) picks one of these; it can be changed.
-const ROLES = ['Admin','Doctor','Nurse','Pharmacist','Lab Technician','Radiographer','Allied Clinical','Transfusion Officer','Receptionist','Accountant','HR','Mortuary Attendant','Support Staff']
-const ROLE_HINTS = {
- Admin:'Everything', Doctor:'Patients, consultation, orders, prescribing', Nurse:'Wards, vitals, drugs given', Pharmacist:'Pharmacy, stock, dispensing',
- 'Lab Technician':'Laboratory, results', Radiographer:'Imaging worklist and reports', 'Allied Clinical':'Patients, vitals, therapy notes',
- 'Transfusion Officer':'Blood bank', Receptionist:'Registration, billing desk', Accountant:'Billing, claims, payroll', HR:'Staff, rosters, leave',
- 'Mortuary Attendant':'Mortuary', 'Support Staff':'No patient records',
-}
-const EMPTY_USER = { full_name:'', email:'', role:'Doctor', job_title:'', department:'', phone:'', speciality:'', status:'Active' }
+const ROLES = ACCESS_ROLES
+const ROLE_HINTS = ACCESS_HINTS
+const EMPTY_USER = { full_name:'', email:'', role:'Doctor', job_title:'', department:'', section:'', staff_level:'', phone:'', speciality:'', status:'Active' }
 const ROLE_COLORS = {
  Admin: { bg:'#FCEBEB', color:'#A32D2D' },
  Doctor: { bg:'#E3F0FB', color:'#1a6fb5' },
@@ -78,6 +73,7 @@ function buildDepartmentForm(template = null) {
   can_refer: template?.canRefer ?? true,
   can_order_lab: template?.canOrderLab ?? true,
   can_prescribe: template?.canPrescribe ?? true,
+  sections: template?.sections || [],
  }
 }
 
@@ -667,8 +663,8 @@ export default function Settings() {
   if (!userForm.full_name || !userForm.role) { notifyWarning('Name and role required'); return }
   if (!editUser && !userForm.email) { notifyWarning('Email is required to invite a new staff member'); return }
   setSavingUser(true)
-  const extra = { job_title: userForm.job_title?.trim() || null, department: userForm.department || null, ...(jobTitleInfo(userForm.job_title) ? { role_category: jobTitleInfo(userForm.job_title).cadre } : {}) }
-  const withExtra = async (run) => { const r = await run(extra); return r?.error && /job_title|department|role_category|column/i.test(r.error.message || '') ? run({}) : r }
+  const extra = { job_title: userForm.job_title?.trim() || null, department: userForm.department || null, section: userForm.section?.trim() || null, staff_level: userForm.staff_level || null, ...(jobTitleInfo(userForm.job_title) ? { role_category: jobTitleInfo(userForm.job_title).category } : {}) }
+  const withExtra = (run) => saveDroppingMissing(run, extra)   // older databases: columns they lack are skipped
   try {
    if (editUser) {
     // 1. Update staff table
@@ -805,7 +801,7 @@ export default function Settings() {
 
  function openEdit(user) {
   setEditUser(user)
-  setUserForm({ full_name:user.full_name||'', email:user.email||'', role:user.role||'Doctor', job_title:user.job_title||'', department:user.department||'', phone:user.phone||'', speciality:user.speciality||'', status:user.status||'Active' })
+  setUserForm({ full_name:user.full_name||'', email:user.email||'', role:user.role||'Doctor', job_title:user.job_title||'', department:user.department||'', section:user.section||'', staff_level:user.staff_level||'', phone:user.phone||'', speciality:user.speciality||'', status:user.status||'Active' })
  }
 
  function applyDepartmentTemplate(name, currentForm = departmentForm) {
@@ -830,7 +826,7 @@ export default function Settings() {
 
  function handleDepartmentFieldChange(field, value) {
   if (field === 'name') {
-   setDepartmentForm(prev => applyDepartmentTemplate(value, prev))
+   setDepartmentForm(prev => { const next = applyDepartmentTemplate(value, prev); return { ...next, sections: prev.sections?.length ? prev.sections : sectionsFor(value) } })
    return
   }
   if (field === 'bed_count') {
@@ -847,6 +843,7 @@ export default function Settings() {
   } else {
    setEditDepartment(department)
    setDepartmentForm({
+    sections: Array.isArray(department.sections) ? department.sections : [],
     name: department.name || '',
     dept_type: department.dept_type || 'clinical',
     icon: department.icon || '',
@@ -888,6 +885,7 @@ export default function Settings() {
    can_refer: !!departmentForm.can_refer,
    can_order_lab: !!departmentForm.can_order_lab,
    can_prescribe: !!departmentForm.can_prescribe,
+   sections: (departmentForm.sections || []).map(x => x.trim()).filter(Boolean),
    color_hex: DEPARTMENT_TYPE_COLORS[deptType] || DEPARTMENT_TYPE_COLORS.admin,
    bg: DEPARTMENT_TYPE_BACKGROUNDS[deptType] || DEPARTMENT_TYPE_BACKGROUNDS.admin,
    ...getDepartmentLayout(deptType),
@@ -899,7 +897,12 @@ export default function Settings() {
    const query = editDepartment
     ? supabase.from('departments').update(payload).eq('hospital_id', hospitalId).eq('id', editDepartment.id)
     : supabase.from('departments').insert(payload)
-   const { data, error } = await query.select('id,name').single()
+   let { data, error } = await query.select('id,name').single()
+   if (error && /sections/i.test(error.message || '')) {   // database without the sections column (docs/sql/57): keep them in the description
+    const { sections, ...older } = payload
+    if (sections.length && !/Sections:/.test(older.description || '')) older.description = [older.description, `Sections: ${sections.join(', ')}`].filter(Boolean).join('\n')
+    ;({ data, error } = await (editDepartment ? supabase.from('departments').update(older).eq('hospital_id', hospitalId).eq('id', editDepartment.id) : supabase.from('departments').insert(older)).select('id,name').single())
+   }
    if (error) {
     notifyError(`Error: ${error.message}`)
     return
@@ -1316,7 +1319,7 @@ export default function Settings() {
   const onShift = u.current_shift && !u.current_shift.toLowerCase().includes('off')
   return (
   <tr key={u.id} style={{borderBottom:'1px solid #f5f5f5'}}>
-  <td style={s.td}><div style={{fontWeight:600,color:'#111'}}>{u.full_name}</div>{(u.job_title||u.department) && <div style={{fontSize:11.5,color:'#667085'}}>{[u.job_title,u.department].filter(Boolean).join(' · ')}</div>}</td>
+  <td style={s.td}><div style={{fontWeight:600,color:'#111'}}>{u.full_name}</div>{(u.job_title||u.department||u.section) && <div style={{fontSize:11.5,color:'#667085'}}>{[u.job_title,u.staff_level==='Intern'&&!/intern/i.test(u.job_title||'')?'Intern':null,u.department,u.section].filter(Boolean).join(' · ')}</div>}</td>
   <td style={s.td}><span style={{...s.pill,background:rc.bg,color:rc.color}}>{u.role||'—'}</span></td>
   <td style={s.td}>{u.speciality||'—'}</td>
   <td style={s.td}>{u.phone||'—'}</td>
@@ -1660,6 +1663,7 @@ export default function Settings() {
   <Fld label="Description">
   <textarea style={{...s.input,height:84,resize:'vertical'}} value={departmentForm.description} onChange={e=>handleDepartmentFieldChange('description', e.target.value)} placeholder="Optional department summary" />
   </Fld>
+  <SectionsEditor value={departmentForm.sections || []} suggestions={sectionsFor(departmentForm.name)} onChange={list=>setDepartmentForm(f=>({...f, sections:list}))} inputStyle={s.input} labelStyle={s.sectionLabel} />
   <div style={{marginTop:10}}>
   <div style={s.sectionLabel}>Department Capabilities</div>
   <div style={s.checkboxGrid}>
@@ -1772,7 +1776,7 @@ export default function Settings() {
   {/* ══ ADD / EDIT STAFF MODAL ════════════════════════════════════ */}
   {showAddUser && (
   <div style={s.overlay} onClick={()=>setShowAddUser(false)}>
-  <div style={{...s.modal,maxWidth:560}} onClick={e=>e.stopPropagation()}>
+  <div style={{...s.modal,maxWidth:640}} onClick={e=>e.stopPropagation()}>
   <div style={s.modalHeader}>
   <h2 style={s.modalTitle}>{editUser?' Edit Staff Member':'+ Add Staff Member'}</h2>
   <button style={s.closeBtn} onClick={()=>setShowAddUser(false)} aria-label="Close" title="Close">✕</button>
@@ -1781,23 +1785,6 @@ export default function Settings() {
   <div style={s.grid2}>
   <Fld label="Full Name *">
   <input style={s.input} value={userForm.full_name} onChange={e=>setUserForm({...userForm,full_name:e.target.value})} placeholder="Dr. John Kamau"/>
-  </Fld>
-  <Fld label="Job title">
-  <JobTitlePicker inputStyle={s.input} value={userForm.job_title} onChange={(title, info)=>setUserForm(f=>({...f, job_title:title, ...(info ? { role: info.access } : {})}))} />
-  </Fld>
-  <Fld label="Access *">
-  <select aria-label="Access role" style={s.input} value={userForm.role} onChange={e=>setUserForm({...userForm,role:e.target.value})}>
-  {[...ROLES, ...(userForm.role && !ROLES.includes(userForm.role) ? [userForm.role] : [])].map(r=><option key={r} value={r}>{r}{ROLE_HINTS[r] ? ` — ${ROLE_HINTS[r]}` : ''}</option>)}
-  </select>
-  </Fld>
-  <Fld label="Department">
-  <select aria-label="Department" style={s.input} value={userForm.department} onChange={e=>setUserForm({...userForm,department:e.target.value})}>
-  <option value="">—</option>
-  {departments.length > 0 && <optgroup label="This hospital">{departments.map(d=><option key={d.id||d.name} value={d.name}>{d.name}</option>)}</optgroup>}
-  {[...new Set(CATALOGUE_DEPARTMENTS.map(d=>d.group))].map(g=>(
-  <optgroup key={g} label={g}>{CATALOGUE_DEPARTMENTS.filter(d=>d.group===g && !departments.some(x=>x.name===d.name)).map(d=><option key={d.name} value={d.name}>{d.name}</option>)}</optgroup>
-  ))}
-  </select>
   </Fld>
   <Fld label="Email">
   <input style={s.input} type="email" value={userForm.email} onChange={e=>setUserForm({...userForm,email:e.target.value})} placeholder="doctor@hospital.co.ke"/>
@@ -1811,9 +1798,9 @@ export default function Settings() {
   </select>
   </Fld>
   </div>
-  <Fld label="Speciality (for doctors)">
-  <input style={s.input} value={userForm.speciality} onChange={e=>setUserForm({...userForm,speciality:e.target.value})} placeholder="e.g. General Medicine, Paediatrics"/>
-  </Fld>
+  <StaffJobFields value={userForm} onChange={(patch)=>setUserForm(f=>({...f,...patch}))} roles={ROLES} roleHints={ROLE_HINTS}
+   departments={departments.map(d=>({ name:d.name, sections:d.sections }))} inputStyle={s.input}
+   labelStyle={{ fontSize: 12, color: '#666', display: 'block', marginBottom: 5, fontWeight: 500 }} />
   </div>
   <div style={s.modalFooter}>
   <button style={s.cancelBtn} onClick={()=>setShowAddUser(false)}>Cancel</button>
@@ -1884,4 +1871,30 @@ const s = {
  cancelBtn: { padding:'10px 20px', border:'1px solid #ddd', borderRadius:8, background:'#fff', cursor:'pointer', fontSize:13, fontWeight:500, color:'#555' },
  submitBtn: { padding:'10px 24px', border:'none', borderRadius:8, background:'#0F6E56', color:'#fff', cursor:'pointer', fontSize:13, fontWeight:600 },
  eyeBtn: { position:'absolute', right:10, top:'50%', transform:'translateY(-50%)', border:'none', background:'transparent', color:'#0F6E56', cursor:'pointer', fontSize:12, fontWeight:700, padding:'0 6px' },
+}
+
+// Sections / units of a department (Pharmacy: outpatient, inpatient, oncology…). Staff are placed in a section; the rest of the
+// system can filter by it. Suggestions come from the standard list for that department.
+function SectionsEditor({ value, suggestions, onChange, inputStyle, labelStyle }) {
+ const [text, setText] = useState('')
+ const add = (name) => { const n = String(name || '').trim(); if (n && !value.some(v => v.toLowerCase() === n.toLowerCase())) onChange([...value, n]); setText('') }
+ const more = suggestions.filter(x => !value.some(v => v.toLowerCase() === x.toLowerCase()))
+ const chip = { display:'inline-flex', alignItems:'center', gap:4, fontSize:12, padding:'3px 9px', borderRadius:999, border:'1px solid #D0D5DD' }
+ return (
+  <div style={{ marginTop: 6 }}>
+   <div style={labelStyle}>Sections / units ({value.length})</div>
+   <div style={{ display:'flex', flexWrap:'wrap', gap:5, marginBottom:6 }}>
+    {value.map(v => <span key={v} style={{ ...chip, background:'#F0F7F4', borderColor:'#B7E4C7', color:'#0F6E56', fontWeight:600 }}>{v}<button type="button" aria-label={`Remove ${v}`} onClick={() => onChange(value.filter(x => x !== v))} style={{ border:'none', background:'none', cursor:'pointer', color:'#667085', padding:0 }}>×</button></span>)}
+    {!value.length && <span style={{ fontSize:12, color:'#667085' }}>None: the whole department works as one.</span>}
+   </div>
+   <div style={{ display:'flex', gap:6 }}>
+    <input aria-label="New section" style={inputStyle} value={text} placeholder="Add a section, e.g. Oncology pharmacy" onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(text) } }} />
+    <button type="button" onClick={() => add(text)} style={{ ...chip, cursor:'pointer', background:'#fff', fontWeight:700 }}>Add</button>
+   </div>
+   {more.length > 0 && <div style={{ display:'flex', flexWrap:'wrap', gap:4, marginTop:6 }}>
+    {more.map(x => <button key={x} type="button" onClick={() => add(x)} style={{ ...chip, cursor:'pointer', background:'transparent', color:'#344054', fontSize:11 }}>+ {x}</button>)}
+    {more.length > 1 && <button type="button" onClick={() => onChange([...value, ...more])} style={{ ...chip, cursor:'pointer', background:'transparent', color:'#0F6E56', fontSize:11, fontWeight:700 }}>Add all</button>}
+   </div>}
+  </div>
+ )
 }

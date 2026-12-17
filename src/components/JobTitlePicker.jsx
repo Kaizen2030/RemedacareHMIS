@@ -4,12 +4,14 @@
 import { useId, useMemo, useState } from 'react'
 import { jobTitleInfo, searchJobTitles } from '../data/hospitalWorkforce'
 
-export default function JobTitlePicker({ value, onChange, inputStyle, placeholder = 'Type: nurse, radiographer, cook…', id }) {
+export default function JobTitlePicker({ value, onChange, inputStyle, placeholder = 'Type: nurse, radiographer, intern…', id, prefer = [] }) {
   const auto = useId()
   const inputId = id || `jt-${auto}`
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
-  const list = useMemo(() => searchJobTitles(value, 30), [value])
+  const preferKey = prefer.join('|')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const list = useMemo(() => searchJobTitles(jobTitleInfo(value) ? '' : value, 200, prefer), [value, preferKey])
   const pick = (j) => { onChange(j.title, j); setOpen(false) }
   const onKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, list.length - 1)) }
@@ -24,7 +26,7 @@ export default function JobTitlePicker({ value, onChange, inputStyle, placeholde
         onChange={(e) => { onChange(e.target.value, jobTitleInfo(e.target.value)); setOpen(true); setActive(0) }}
         onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={onKey} />
       {open && list.length > 0 && (
-        <div id={`${inputId}-list`} role="listbox" style={{ position: 'absolute', zIndex: 30, left: 0, right: 0, top: '100%', marginTop: 2, maxHeight: 240, overflowY: 'auto',
+        <div id={`${inputId}-list`} role="listbox" style={{ position: 'absolute', zIndex: 30, right: 0, minWidth: '100%', width: 340, maxWidth: '80vw', top: '100%', marginTop: 2, maxHeight: 240, overflowY: 'auto',
           background: 'var(--color-surface, #fff)', border: '1px solid #D0D5DD', borderRadius: 8, boxShadow: '0 6px 18px rgba(16,24,40,.12)' }}>
           {list.map((j, i) => (
             <div key={j.title} role="option" aria-selected={i === active} onMouseDown={(e) => { e.preventDefault(); pick(j) }} onMouseEnter={() => setActive(i)}

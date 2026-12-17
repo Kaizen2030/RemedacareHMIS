@@ -1,7 +1,15 @@
 // Readable role groups for staff lists and duty summaries (large departments group and count by role).
 export const ROLE_GROUPS = ['Doctors', 'Clinical officers', 'Nurses & midwives', 'Pharmacy', 'Laboratory & imaging', 'Allied health', 'Support & admin', 'Other']
 
+import { jobTitleInfo } from '../data/hospitalWorkforce'
+
+const CADRE_GROUP = (cadre, title) => /^Doctors – grades/.test(cadre) && /clinical officer/i.test(title) ? 'Clinical officers' : /^Doctors|^Dental/.test(cadre) ? 'Doctors'
+  : /^Nursing|Blood/.test(cadre) && /nurse|midwi/i.test(title) ? 'Nurses & midwives' : /^Nursing/.test(cadre) ? 'Nurses & midwives' : cadre === 'Pharmacy' ? 'Pharmacy'
+  : /Laboratory|Blood|Imaging/.test(cadre) ? 'Laboratory & imaging' : /Physiology|Therapy|Nutrition|Mental|Public/.test(cadre) ? 'Allied health' : 'Support & admin'
+
 export function staffRoleGroup(s = {}) {
+  const job = jobTitleInfo(s.job_title) || jobTitleInfo(s.role)   // a title from the hospital job list decides first
+  if (job) return CADRE_GROUP(job.cadre, job.title)
   const t = `${s.role_category || ''} ${s.job_title || ''} ${s.role || ''}`.toLowerCase()
   if (/clinical officer|\bco\b/.test(t)) return 'Clinical officers'
   if (/doctor|physician|surgeon|consultant|registrar|medical officer|intern|paediatrician|pediatrician|obstetric|gynaec|anaesth|psychiatrist|radiologist|dentist|specialist/.test(t)) return 'Doctors'
