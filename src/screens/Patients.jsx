@@ -1398,7 +1398,7 @@ const referWard = wards.find(w => w.id === refer_ward)
   <QueueBoard visits={visits} shown={filteredVisits} filterStatus={filterStatus} setFilterStatus={setFilterStatus} myStages={myStages}
    canStep={st => Boolean(STEP_ALLOWED[st])} stepLabel={st => STEP_LABEL[st] || ''} onStep={openVisitStep}
    onOpen={visit => openPatientTimeline(visit, visit.id)} onChronic={openChronicDiseaseWorkspace} canChronic={canViewChronicDisease}
-   hasChronic={p => Boolean(chronicPatientMap[p.id]?.conditions?.length || p.chronic_conditions)} />
+   hasChronic={p => Boolean(chronicPatientMap[p.id]?.conditions?.length || p.chronic_conditions)} hospitalId={hospitalId} />
  )}
  {view==='queue' && phone && (
  filteredVisits.length===0

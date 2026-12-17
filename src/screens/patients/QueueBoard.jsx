@@ -4,6 +4,7 @@
 // this role works on, so 10 nurses or 15 doctors each pick the next patient from the top.
 import { useEffect, useMemo, useState } from 'react'
 import { STEP_COLORS } from './patientHelpers'
+import QueuePanel from './QueuePanel'
 
 const STAGES = ['Registration', 'Vitals', 'Doctor', 'Lab', 'Pharmacy', 'Admission Requested', 'Admitted', 'Completed']
 const DONE = ['Completed', 'Discharged', 'Cancelled', 'Closed']
@@ -34,7 +35,8 @@ export function rowWarnings(p = {}) {
   return out
 }
 
-export default function QueueBoard({ visits, shown, filterStatus, setFilterStatus, myStages = [], canStep, stepLabel, onStep, onOpen, onChronic, canChronic, hasChronic }) {
+export default function QueueBoard({ visits, shown, filterStatus, setFilterStatus, myStages = [], canStep, stepLabel, onStep, onOpen, onChronic, canChronic, hasChronic, hospitalId }) {
+  const [picked, setPicked] = useState(null)
   const [chip, setChip] = useState('all')
   const [page, setPage] = useState(0)
   const [now, setNow] = useState(() => Date.now())
@@ -68,6 +70,7 @@ export default function QueueBoard({ visits, shown, filterStatus, setFilterStatu
   const pages = Math.max(1, Math.ceil(rows.length / PAGE))
   const cur = Math.min(page, pages - 1)
   const slice = rows.slice(cur * PAGE, cur * PAGE + PAGE)
+  const sel = picked ? visits.find((v) => v.id === picked) || null : null
 
   const card = { background: '#fff', border: '1px solid #EAECF0', borderRadius: 12, padding: '12px 14px', marginBottom: 12 }
   const chipStyle = (on) => ({ fontSize: 12.5, fontWeight: 600, padding: '5px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${on ? '#0F6E56' : '#D0D5DD'}`, background: on ? '#0F6E56' : '#fff', color: on ? '#fff' : '#344054' })
@@ -113,7 +116,8 @@ export default function QueueBoard({ visits, shown, filterStatus, setFilterStatu
         <span style={{ marginLeft: 'auto', fontSize: 12, color: '#667085' }}>Emergencies first, then longest wait</span>
       </div>
 
-      <div style={{ background: '#fff', border: '1px solid #EAECF0', borderRadius: 12, overflow: 'hidden' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: sel ? 'minmax(0, 1fr) 320px' : '1fr', gap: 12, alignItems: 'start' }}>
+      <div style={{ background: '#fff', border: '1px solid #EAECF0', borderRadius: 12, overflow: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead><tr style={{ background: '#F9FAFB' }}>{['Patient', 'Stage', 'Waiting', 'Visit · payer', 'With', 'Next step'].map((h, i) => (
             <th key={h} style={{ textAlign: i === 5 ? 'right' : 'left', padding: '9px 12px', fontSize: 11, fontWeight: 700, color: '#475467', textTransform: 'uppercase', letterSpacing: '.03em', borderBottom: '1px solid #EAECF0' }}>{h}</th>))}</tr></thead>
@@ -126,7 +130,7 @@ export default function QueueBoard({ visits, shown, filterStatus, setFilterStatu
               const emerg = v.priority === 'Emergency' && !done
               const can = canStep(v.status)
               return (
-                <tr key={v.id} onClick={() => onOpen(v)} style={{ cursor: 'pointer', borderBottom: '1px solid #F2F4F7', background: emerg ? '#FFFBFA' : undefined, boxShadow: emerg ? 'inset 3px 0 0 #D92D20' : v.priority === 'Urgent' && !done ? 'inset 3px 0 0 #F79009' : undefined }}>
+                <tr key={v.id} aria-selected={picked === v.id} onClick={() => setPicked(picked === v.id ? null : v.id)} style={{ cursor: 'pointer', borderBottom: '1px solid #F2F4F7', background: picked === v.id ? '#F0F7F4' : emerg ? '#FFFBFA' : undefined, boxShadow: emerg ? 'inset 3px 0 0 #D92D20' : v.priority === 'Urgent' && !done ? 'inset 3px 0 0 #F79009' : undefined }}>
                   <td style={{ padding: '9px 12px', minWidth: 230 }}>
                     <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                       <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: '50%', background: '#E6F4EE', color: '#0F6E56', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 11.5, flexShrink: 0 }}>
@@ -163,6 +167,10 @@ export default function QueueBoard({ visits, shown, filterStatus, setFilterStatu
             <button type="button" disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)} style={{ ...chipStyle(false), opacity: cur >= pages - 1 ? 0.5 : 1 }}>Next ›</button>
           </div>
         )}
+      </div>
+      {sel && <QueuePanel visit={sel} hospitalId={hospitalId} warnings={rowWarnings(sel.patients || {})} waitText={DONE.includes(sel.status) ? '' : fmtWait(waitMinutes(sel, now))}
+        stageLabel={sel.assigned_doctor_name && sel.status === 'Doctor' ? 'Dr. ' + String(sel.assigned_doctor_name).replace(/^dr\.?\s*/i, '') : label(sel.status)} payer={payer(sel).replace(' (Social Health Authority)', '')}
+        stepLabel={stepLabel} canStep={canStep} onStep={onStep} onOpen={onOpen} onChronic={onChronic} canChronic={canChronic} hasChronic={hasChronic} onClose={() => setPicked(null)} />}
       </div>
     </div>
   )
