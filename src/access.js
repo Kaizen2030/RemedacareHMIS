@@ -1,3 +1,5 @@
+import { jobTitleInfo } from './data/hospitalWorkforce'
+
 const ROLE_PERMISSIONS = {
   Admin: {
     screens: ['*'],
@@ -6,7 +8,7 @@ const ROLE_PERMISSIONS = {
   Doctor: {
     screens: ['/dashboard', '/critical-results', '/references', '/patients', '/appointments', '/consultation',
               '/wards', '/blood-bank', '/morgue', '/theatre', '/telemedicine', '/maternity', '/dialysis', '/emergency', '/icu', '/nutrition', '/hivtb', '/biomedical', '/quality-safety', '/laboratory', '/prescriptions', '/departments', '/care-pathways', '/chronic-disease',
-              '/antibiogram', '/microbiology', '/reports', '/settings', '/pharmacy-controls', '/dashboards'],
+              '/antibiogram', '/microbiology', '/radiology', '/reports', '/settings', '/pharmacy-controls', '/dashboards'],
     actions: ['write_diagnosis', 'order_labs', 'write_prescription',
               'admit_patient', 'discharge_patient', 'record_vitals', 'view_pharmacy',
               'view_department'],
@@ -41,6 +43,22 @@ const ROLE_PERMISSIONS = {
     actions: ['post_lab_results', 'manage_antibiogram', 'manage_blood_bank',
               'view_patients', 'view_department'],
   },
+  // imaging staff: radiographers, sonographers, nuclear medicine and radiotherapy
+  Radiographer: {
+    screens: ['/dashboard', '/critical-results', '/references', '/radiology', '/patients', '/departments', '/telemedicine', '/quality-safety', '/pharmacy-controls'],
+    actions: ['view_patients', 'view_labs', 'view_department'],
+  },
+  // physiotherapy, OT, speech, nutrition, psychology, counselling, physiology technicians, paramedics
+  'Allied Clinical': {
+    screens: ['/dashboard', '/critical-results', '/references', '/patients', '/appointments', '/departments', '/wards', '/nutrition', '/hivtb',
+              '/chronic-disease', '/care-pathways', '/telemedicine', '/quality-safety', '/pharmacy-controls'],
+    actions: ['record_vitals', 'view_patients', 'view_labs', 'view_department'],
+  },
+  // managers without patient access, ICT, engineering, hotel services: no clinical records
+  'Support Staff': {
+    screens: ['/dashboard', '/departments', '/biomedical', '/quality-safety'],
+    actions: ['view_department'],
+  },
   Receptionist: {
     screens: ['/dashboard', '/patients', '/appointments', '/billing', '/telemedicine', '/emergency', '/nutrition', '/departments',
               '/mpesa', '/sha-claims', '/insurance'],
@@ -64,7 +82,7 @@ const ROLE_ALIASES = {
   Paediatrician: 'Doctor',
   Obstetrician: 'Doctor',
   Gynaecologist: 'Doctor',
-  Sonographer: 'Lab Technician',
+  Sonographer: 'Radiographer',
   'Clinical Officer': 'Doctor',
   'Medical Officer': 'Doctor',
   'Consultant': 'Doctor',
@@ -83,8 +101,7 @@ const ROLE_ALIASES = {
   'Medical Laboratory Technician': 'Lab Technician',
   MLT: 'Lab Technician',
   Microbiologist: 'Lab Technician',
-  Radiologist: 'Lab Technician',
-  Radiographer: 'Lab Technician',
+  Radiologist: 'Doctor',
   'Finance Officer': 'Accountant',
   Cashier: 'Accountant',
   'Billing Officer': 'Accountant',
@@ -125,6 +142,10 @@ export function resolveRole(role) {
   if (exact) return exact
   const alias = Object.keys(ROLE_ALIASES).find(r => r.toLowerCase() === lower)   // "medical officer" as typed
   if (alias) return ROLE_ALIASES[alias]
+  const job = jobTitleInfo(role)   // any title from the hospital job catalogue
+  if (job) return job.access
+  if (/radiograph|sonograph|imaging|mammograph/.test(lower)) return 'Radiographer'
+  if (/physio|therapist|dietit|nutritionist|psycholog|counsel|paramedic|optomet|audiolog/.test(lower)) return 'Allied Clinical'
   if (lower.includes('doctor') || lower.includes('physician') ||
       lower.includes('surgeon') || lower.includes('clinical') ||
       lower.includes('medical officer') || lower.includes('practitioner'))
@@ -135,7 +156,7 @@ export function resolveRole(role) {
   if (lower.includes('pharma'))
     return 'Pharmacist'
   if (lower.includes('lab') || lower.includes('technician') ||
-      lower.includes('radiolog') || lower.includes('mlt'))
+      lower.includes('mlt'))
     return 'Lab Technician'
   if (lower.includes('account') || lower.includes('finance') ||
       lower.includes('cashier') || lower.includes('billing'))

@@ -101,6 +101,35 @@ export const ROLE_GUIDES = {
       { title: 'Release', text: 'Check the documents and the identity of the person collecting, then record the release.', path: '/morgue' },
     ],
   },
+  Radiographer: {
+    title: 'Imaging',
+    intro: 'X-ray, ultrasound, CT and MRI: the worklist, the images and the report.',
+    steps: [
+      { title: 'Open the worklist', text: 'Radiology shows imaging orders by urgency. Open one to see the patient and the question.', path: '/radiology' },
+      { title: 'Do the study and report', text: 'Record the study, attach the images or PACS link and write the findings. A doctor verifies the report.', path: '/radiology' },
+      { title: 'Call critical findings', text: 'Critical results lists findings that need a doctor told now. Record who you told.', path: '/critical-results' },
+      { title: 'Contrast and drugs', text: 'Your department page → Drugs shows the stock kept in imaging and deliveries from the pharmacy.', path: '/departments' },
+    ],
+  },
+  'Allied Clinical': {
+    title: 'Allied health',
+    intro: 'Physiotherapy, therapy, nutrition, counselling and technical clinical work.',
+    steps: [
+      { title: 'Find your patient', text: 'Patients → search, then open the file to read the plan and record your session.', path: '/patients' },
+      { title: 'Your department', text: 'Departments → your unit: queue, diary, duty roster and the drugs kept there.', path: '/departments' },
+      { title: 'Ward patients', text: 'Ward & Beds shows admitted patients and their charts.', path: '/wards' },
+      { title: 'Report incidents', text: 'Falls, equipment faults and near-misses go in Quality & Safety.', path: '/quality-safety' },
+    ],
+  },
+  'Support Staff': {
+    title: 'Support and management staff',
+    intro: 'Your unit, duty roster and leave. Patient records are not shown to this role.',
+    steps: [
+      { title: 'Your department', text: 'Departments → your unit: duty roster, leave and protocols to read.', path: '/departments' },
+      { title: 'Equipment', text: 'Biomedical lists equipment, faults and service dates.', path: '/biomedical' },
+      { title: 'Report incidents', text: 'Hazards, spills and near-misses go in Quality & Safety.', path: '/quality-safety' },
+    ],
+  },
   Admin: {
     title: 'Administrator',
     intro: 'Set up the hospital, users and what each role may do.',

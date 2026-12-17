@@ -21,6 +21,7 @@ import DepartmentInpatients from './DepartmentInpatients'
 import DepartmentDuty from './DepartmentDuty'
 import DepartmentReport from './DepartmentReport'
 import DepartmentTabs from './DepartmentTabs'
+import DepartmentDrugs from './DepartmentDrugs'
 import DepartmentRoster from './DepartmentRoster'
 import DepartmentLeave from './DepartmentLeave'
 import DepartmentMyLeave from './DepartmentMyLeave'
@@ -2076,7 +2077,7 @@ export default function DepartmentDetail({ department, onBack }) {
 
   // ── sections as tabs: one at a time, remembered in the address (?tab=queue) ──
   const [counts, setCounts] = useState({})
-  const onCount = useMemo(() => Object.fromEntries(['referrals', 'results', 'inpatients', 'diary', 'duty', 'leave', 'services', 'protocols']
+  const onCount = useMemo(() => Object.fromEntries(['referrals', 'results', 'inpatients', 'diary', 'duty', 'leave', 'services', 'protocols', 'drugs']
     .map((k) => [k, (n) => setCounts((c) => (c[k] === n ? c : { ...c, [k]: n }))])), [])
   const waitingNow = visits.filter(v => !['Completed', 'Discharged', 'Released', 'Closed', 'Cancelled'].includes(v.status)).length
   const tabList = useMemo(() => (config.type === 'clinical' ? [
@@ -2085,6 +2086,7 @@ export default function DepartmentDetail({ department, onBack }) {
     { id: 'referrals', label: 'Referrals', count: counts.referrals, alert: counts.referrals > 0 },
     { id: 'results', label: 'Results', count: counts.results, alert: counts.results > 0 },
     { id: 'inpatients', label: 'Inpatients', count: counts.inpatients },
+    { id: 'drugs', label: 'Drugs', count: counts.drugs, alert: counts.drugs > 0 },
     { id: 'diary', label: 'Clinic diary', count: counts.diary },
     { id: 'roster', label: 'Duty roster', count: counts.duty },
     { id: 'leave', label: 'Leave', count: counts.leave, alert: counts.leave > 0 },
@@ -2096,6 +2098,7 @@ export default function DepartmentDetail({ department, onBack }) {
     { id: 'overview', label: 'Overview' },
     { id: 'work', label: config.type === 'diagnostic' ? 'Work queue' : config.type === 'pharmacy' ? 'Prescriptions' : 'Work' },
     ...(config.type === 'diagnostic' ? [{ id: 'diary', label: 'Clinic diary', count: counts.diary }] : []),
+    ...(['diagnostic', 'pharmacy'].includes(config.type) ? [{ id: 'drugs', label: config.type === 'pharmacy' ? 'Department requests' : 'Drugs', count: counts.drugs, alert: counts.drugs > 0 }] : []),
     { id: 'roster', label: 'Duty roster', count: counts.duty },
     { id: 'leave', label: 'Leave', count: counts.leave, alert: counts.leave > 0 },
     { id: 'staff', label: 'Staff', count: staff.length },
@@ -2116,6 +2119,7 @@ export default function DepartmentDetail({ department, onBack }) {
     { tab: 'leave', n: counts.leave || 0, label: 'leave requests to decide', alert: true },
     { tab: 'diary', n: counts.diary || 0, label: 'booked in the diary today' },
     { tab: 'protocols', n: counts.protocols || 0, label: 'protocols for you to read', alert: true },
+    { tab: 'drugs', n: counts.drugs || 0, label: config.type === 'pharmacy' ? 'drug requests from departments' : 'drug deliveries to confirm', alert: true },
   ].filter((x) => x.n > 0 && tabList.some((t) => t.id === x.tab))
 
   const stats = useMemo(() => {
@@ -2443,6 +2447,9 @@ export default function DepartmentDetail({ department, onBack }) {
               <DepartmentMyLeave hospitalId={hospitalId} department={normalizedDepartment} css={css} SectionCard={SectionCard} EmptyState={EmptyState} />
               <DepartmentLeave hospitalId={hospitalId} department={normalizedDepartment} staff={staff} css={css} SectionCard={SectionCard} EmptyState={EmptyState} onCount={onCount.leave} />
             </div>
+            {tabList.some((t) => t.id === 'drugs') && <div role="tabpanel" id="dept-panel-drugs" aria-labelledby="dept-tab-drugs" hidden={activeTab !== 'drugs'}>
+              <DepartmentDrugs hospitalId={hospitalId} department={normalizedDepartment} type={config.type} userRole={userRole} active={activeTab === 'drugs'} onCount={onCount.drugs} navigate={navigate} />
+            </div>}
             <div role="tabpanel" id="dept-panel-staff" aria-labelledby="dept-tab-staff" hidden={activeTab !== 'staff'}>
               <DepartmentStaff config={config} SectionCard={SectionCard} StaffSection={StaffSection} staff={staff} />
             </div>

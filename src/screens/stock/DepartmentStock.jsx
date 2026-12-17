@@ -8,6 +8,7 @@ import PatientSearch from '../../components/PatientSearch'
 import DrugPhoto from '../../components/DrugPhoto'
 import GiveFromStock, { readPlace, savePlace } from '../../components/GiveFromStock'
 import { C, Chip, s } from '../ncd/ui'
+import { PHARMACY_PLACES } from '../../data/hospitalWorkforce'
 import { BILL_LABEL, MAIN, MOVE_LABEL, expiryState, flowCsv, flowTotals, missingOf, stockError } from '../../utils/departmentStock'
 
 const hm = (v) => (v ? new Date(v).toLocaleString('en-KE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—')
@@ -136,7 +137,7 @@ function StockAction({ act, myName, onDone, onCancel, setErr }) {
   )
 }
 
-export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr }) {
+export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr, fixedPlace }) {
   const [place, setPlace] = useState(() => readPlace())
   const [rows, setRows] = useState([])
   const [moves, setMoves] = useState([])
@@ -146,7 +147,7 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
   const [form, setForm] = useState('')       // request | send
   const [undo, setUndo] = useState(null)     // { id, reason }
   const [msg, setMsg] = useState('')
-  const current = places.some((p) => p.name === place) ? place : places[0]?.name || ''
+  const current = fixedPlace || (places.some((p) => p.name === place) ? place : places[0]?.name || '')
   const load = useCallback(async () => {
     if (!current) return
     const [w, m] = await Promise.all([
@@ -173,7 +174,7 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
     <div>
       {msg && <div role="status" style={s.ok}>{msg}</div>}
       <div style={{ ...s.card, display: 'flex', gap: 8, alignItems: 'end', flexWrap: 'wrap', marginBottom: 12 }}>
-        <div style={{ flex: '0 1 220px' }}><label style={s.label} htmlFor="st-place">Place</label><select id="st-place" style={s.input} value={current} onChange={(e) => { setPlace(e.target.value); savePlace(e.target.value); setAct(null); setForm(''); setMsg('') }}>{places.map((p) => <option key={p.id} value={p.name}>{p.name}{p.kind === 'satellite' ? ' (pharmacy)' : ''}</option>)}</select></div>
+        {!fixedPlace && <div style={{ flex: '0 1 220px' }}><label style={s.label} htmlFor="st-place">Place</label><select id="st-place" style={s.input} value={current} onChange={(e) => { setPlace(e.target.value); savePlace(e.target.value); setAct(null); setForm(''); setMsg('') }}>{places.map((p) => <option key={p.id} value={p.name}>{p.name}{p.kind === 'satellite' ? ' (pharmacy)' : ''}</option>)}</select></div>}
         <div style={{ flex: '0 1 220px' }}><input aria-label="Search stock" placeholder="Search drug" style={s.input} value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <button type="button" style={{ ...s.btn, ...s.pri }} onClick={() => setForm('request')}>Request drugs{low.length ? ` (${low.length} low)` : ''}</button>
         <button type="button" style={{ ...s.btn, ...s.ghost }} onClick={() => setForm('send')}>{isPharm ? 'Send drugs' : 'Return or lend'}</button>
@@ -225,7 +226,7 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
 }
 
 // ------------------------------------------------------------------ requests and deliveries
-export function RequestsTab({ hospitalId, places, meds, isPharm, myName, me, setErr, onChanged }) {
+export function RequestsTab({ hospitalId, places, meds, isPharm, myName, me, setErr, onChanged, onlyPlace }) {
   const [rows, setRows] = useState([])
   const [names, setNames] = useState({})
   const [qty, setQty] = useState({})
@@ -240,8 +241,9 @@ export function RequestsTab({ hospitalId, places, meds, isPharm, myName, me, set
   useEffect(() => { void load(); const t = setInterval(load, 30000); return () => clearInterval(t) }, [load])
   const isPharmacy = (n) => n === MAIN || places.some((p) => p.name === n && p.kind === 'satellite')
   const rank = { emergency: 0, urgent: 1, routine: 2 }
-  const open = rows.filter((r) => ['requested', 'issued'].includes(r.status)).sort((a, b) => rank[a.urgency] - rank[b.urgency] || new Date(a.requested_at) - new Date(b.requested_at))
-  const past = rows.filter((r) => !['requested', 'issued'].includes(r.status)).slice(0, 20)
+  const mine = (r) => !onlyPlace || [r.ward, r.from_location].some((n) => String(n || '').toLowerCase() === onlyPlace.toLowerCase())
+  const open = rows.filter((r) => mine(r) && ['requested', 'issued'].includes(r.status)).sort((a, b) => rank[a.urgency] - rank[b.urgency] || new Date(a.requested_at) - new Date(b.requested_at))
+  const past = rows.filter((r) => mine(r) && !['requested', 'issued'].includes(r.status)).slice(0, 20)
   const key = (r, l) => `${r.id}:${r.status}:${l.inventory_id}`
   async function run(r, fn, args, ok) {
     setErr(''); setMsg(''); setBusy(r.id)
@@ -419,7 +421,9 @@ export function PlacesTab({ hospitalId, places, wards, setErr, reload }) {
     setClosed(c.data || []); setDepartments((d.data || []).map((x) => x.name).filter(Boolean))
   })() }, [hospitalId, places])
   const serve = [...new Set(['Outpatient', 'Inpatient', 'Maternity', 'Paediatrics', 'Oncology', ...departments, ...wards])]
-  const missing = [...new Set(['Emergency', 'Theatre', 'ICU', 'Maternity', 'Labour ward', ...wards])].filter((w) => ![...places, ...closed].some((p) => p.name.toLowerCase() === w.toLowerCase()))
+  const known = (w) => [...places, ...closed].some((p) => p.name.toLowerCase() === w.toLowerCase())
+  const missingPharm = PHARMACY_PLACES.filter(([n, k]) => k === 'satellite' && !known(n)).map(([n]) => n)
+  const missing = [...new Set([...PHARMACY_PLACES.filter(([, k]) => k === 'department').map(([n]) => n), ...departments, ...wards])].filter((w) => !known(w))
   async function add(name, kind = 'department', list = []) {
     setErr('')
     if (name.trim().length < 2) { setErr('Enter the name of the place.'); return }
@@ -441,7 +445,8 @@ export function PlacesTab({ hospitalId, places, wards, setErr, reload }) {
           <button type="button" style={{ ...s.btn, ...s.pri }} onClick={() => add(f.name, f.kind, f.departments)}>Add</button>
         </div>
         {f.kind === 'satellite' && <div style={{ marginTop: 10 }}><div style={s.label}>Serves (none = everyone)</div>{picks(f.departments, (departmentsNext) => setF({ ...f, departments: departmentsNext }))}</div>}
-        {missing.length > 0 && <div style={{ marginTop: 10, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}><span style={s.sub}>Quick add:</span>{missing.slice(0, 14).map((w) => <button key={w} type="button" style={ghost} onClick={() => add(w)}>+ {w}</button>)}</div>}
+        {missingPharm.length > 0 && <div style={{ marginTop: 10, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}><span style={{ ...s.sub, minWidth: 92 }}>Pharmacies:</span>{missingPharm.map((w) => <button key={w} type="button" style={ghost} onClick={() => add(w, 'satellite')}>+ {w}</button>)}</div>}
+        {missing.length > 0 && <div style={{ marginTop: 8, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}><span style={{ ...s.sub, minWidth: 92 }}>Departments:</span>{missing.slice(0, 30).map((w) => <button key={w} type="button" style={ghost} onClick={() => add(w)}>+ {w}</button>)}</div>}
       </div>
       <div style={s.card}>
         <div style={{ ...row, borderTop: 'none' }}><span style={{ flex: 1 }}><b>{MAIN}</b></span><Chip tone="green">Main</Chip></div>

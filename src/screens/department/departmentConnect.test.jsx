@@ -317,7 +317,7 @@ describe('department tabs', () => {
     show('Neurology')
     const tabs = await screen.findByRole('tablist', { name: 'Department sections' })
     expect(within(tabs).getAllByRole('tab').map((t) => t.textContent.replace(/\d+$/, ''))).toEqual(
-      ['Overview', 'Queue', 'Referrals', 'Results', 'Inpatients', 'Clinic diary', 'Duty roster', 'Leave', 'Staff', 'Services', 'Protocols', 'Report'])
+      ['Overview', 'Queue', 'Referrals', 'Results', 'Inpatients', 'Drugs', 'Clinic diary', 'Duty roster', 'Leave', 'Staff', 'Services', 'Protocols', 'Report'])
     expect(screen.getByRole('tab', { name: 'Overview' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.queryByRole('region', { name: 'Referrals' })).toBeNull() // hidden until its tab is chosen
     await waitFor(() => expect(screen.getByRole('tab', { name: /^Referrals/ }).textContent).toBe('Referrals1'))

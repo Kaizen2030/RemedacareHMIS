@@ -32,7 +32,7 @@ const ago = (v) => { if (!v) return ''; const m = Math.round((Date.now() - new D
 export default function Radiology() {
   const { hospitalId, userRole } = useHospital()
   const role = resolveRole(userRole)
-  const canReport = ['Admin', 'Doctor', 'Lab Technician'].includes(role)
+  const canReport = ['Admin', 'Doctor', 'Lab Technician', 'Radiographer'].includes(role)
   const canVerify = ['Admin', 'Doctor'].includes(role)
   const [orders, setOrders] = useState([])
   const [patients, setPatients] = useState({})
