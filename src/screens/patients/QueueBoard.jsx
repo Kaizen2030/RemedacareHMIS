@@ -72,6 +72,9 @@ export default function QueueBoard({ visits, shown, filterStatus, setFilterStatu
   const slice = rows.slice(cur * PAGE, cur * PAGE + PAGE)
   const sel = picked ? visits.find((v) => v.id === picked) || null : null
 
+  // With a patient open the list gives up width to the panel, and "With" moves under the stage so nothing is lost.
+  const cols = sel ? [['Patient', '39%'], ['Stage', '14%'], ['Waiting', '11%'], ['Visit · payer', '13%'], ['Next step', '23%']] : [['Patient', '32%'], ['Stage', '13%'], ['Waiting', '12%'], ['Visit · payer', '13%'], ['With', '13%'], ['Next step', '17%']]
+  const withWhom = (v) => (v.assigned_doctor_name ? `Dr. ${String(v.assigned_doctor_name).replace(/^dr\.?\s*/i, '')}` : QUEUE_NAME[v.status] || '—')
   const card = { background: '#fff', border: '1px solid #EAECF0', borderRadius: 12, padding: '12px 14px', marginBottom: 12 }
   const chipStyle = (on) => ({ fontSize: 12.5, fontWeight: 600, padding: '5px 12px', borderRadius: 999, cursor: 'pointer', border: `1px solid ${on ? '#0F6E56' : '#D0D5DD'}`, background: on ? '#0F6E56' : '#fff', color: on ? '#fff' : '#344054' })
   return (
@@ -116,11 +119,11 @@ export default function QueueBoard({ visits, shown, filterStatus, setFilterStatu
         <span style={{ marginLeft: 'auto', fontSize: 12, color: '#667085' }}>Emergencies first, then longest wait</span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: sel ? 'minmax(0, 1fr) 320px' : '1fr', gap: 12, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: sel ? 'minmax(0, 1fr) clamp(340px, 38%, 820px)' : '1fr', gap: 16, alignItems: 'start' }}>
       <div style={{ background: '#fff', border: '1px solid #EAECF0', borderRadius: 12, overflow: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-          <thead><tr style={{ background: '#F9FAFB' }}>{['Patient', 'Stage', 'Waiting', 'Visit · payer', 'With', 'Next step'].map((h, i) => (
-            <th key={h} style={{ textAlign: i === 5 ? 'right' : 'left', padding: '9px 12px', fontSize: 11, fontWeight: 700, color: '#475467', textTransform: 'uppercase', letterSpacing: '.03em', borderBottom: '1px solid #EAECF0' }}>{h}</th>))}</tr></thead>
+        <table style={{ width: '100%', minWidth: sel ? 860 : 1100, tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 13 }}>
+          <thead><tr style={{ background: '#F9FAFB' }}>{cols.map(([h, width], i) => (
+            <th key={h} style={{ width, textAlign: i === cols.length - 1 ? 'right' : 'left', padding: '9px 12px', fontSize: 11, fontWeight: 700, color: '#475467', textTransform: 'uppercase', letterSpacing: '.03em', borderBottom: '1px solid #EAECF0' }}>{h}</th>))}</tr></thead>
           <tbody>
             {slice.map((v) => {
               const p = v.patients || {}
@@ -131,21 +134,21 @@ export default function QueueBoard({ visits, shown, filterStatus, setFilterStatu
               const can = canStep(v.status)
               return (
                 <tr key={v.id} aria-selected={picked === v.id} onClick={() => setPicked(picked === v.id ? null : v.id)} style={{ cursor: 'pointer', borderBottom: '1px solid #F2F4F7', background: picked === v.id ? '#F0F7F4' : emerg ? '#FFFBFA' : undefined, boxShadow: emerg ? 'inset 3px 0 0 #D92D20' : v.priority === 'Urgent' && !done ? 'inset 3px 0 0 #F79009' : undefined }}>
-                  <td style={{ padding: '9px 12px', minWidth: 230 }}>
+                  <td style={{ padding: '9px 12px' }}>
                     <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                       <span aria-hidden="true" style={{ width: 30, height: 30, borderRadius: '50%', background: '#E6F4EE', color: '#0F6E56', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 11.5, flexShrink: 0 }}>
                         {String(p.full_name || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}</span>
                       <div style={{ minWidth: 0 }}>
                         <div><b style={{ color: '#101828' }}>{p.full_name || 'Patient'}</b> <span style={{ color: '#475467', fontSize: 12 }}>· {[p.age && `${p.age}`, p.gender?.[0]].filter(Boolean).join(' ')}</span></div>
-                        {v.chief_complaint && <div style={{ fontSize: 12, color: '#475467', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 320 }}>{v.chief_complaint}</div>}
+                        {v.chief_complaint && <div style={{ fontSize: 12, color: '#475467', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={v.chief_complaint}>{v.chief_complaint}</div>}
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{rowWarnings(p).map(([t, c]) => <span key={t} style={{ fontSize: 11.5, fontWeight: 700, color: c }}>{t}</span>)}</div>
                       </div>
                     </div>
                   </td>
-                  <td style={{ padding: '9px 12px' }}><span style={{ fontSize: 11.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: sc.bg, color: sc.color, whiteSpace: 'nowrap' }}>{label(v.status)}</span></td>
+                  <td style={{ padding: '9px 12px' }}><span style={{ fontSize: 11.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: sc.bg, color: sc.color, whiteSpace: 'nowrap' }}>{label(v.status)}</span>{sel && <div style={{ fontSize: 12, color: '#667085', marginTop: 3 }}>{withWhom(v)}</div>}</td>
                   <td style={{ padding: '9px 12px', whiteSpace: 'nowrap', fontWeight: 700, color: done ? '#98A2B3' : m > LONG ? '#B42318' : '#101828' }}>{done ? '—' : fmtWait(m)}</td>
                   <td style={{ padding: '9px 12px', fontSize: 12, color: '#344054' }}>{[...new Set([v.visit_type, v.priority !== 'Normal' && v.priority].filter(Boolean))].join(' · ')}<div style={{ color: '#667085' }}>{payer(v).replace(' (Social Health Authority)', '')}</div></td>
-                  <td style={{ padding: '9px 12px', fontSize: 12, color: '#344054' }}>{v.assigned_doctor_name ? `Dr. ${String(v.assigned_doctor_name).replace(/^dr\.?\s*/i, '')}` : QUEUE_NAME[v.status] || '—'}</td>
+                  {!sel && <td style={{ padding: '9px 12px', fontSize: 12, color: '#344054' }}>{withWhom(v)}</td>}
                   <td style={{ padding: '9px 12px', textAlign: 'right', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
                     {canChronic && hasChronic(p) && <button type="button" onClick={() => onChronic(p, v)} style={{ fontSize: 12, padding: '5px 8px', marginRight: 6, border: 'none', background: 'none', color: '#175CD3', cursor: 'pointer', fontWeight: 600 }}>Chronic</button>}
                     {stepLabel(v.status) && (can
@@ -156,7 +159,7 @@ export default function QueueBoard({ visits, shown, filterStatus, setFilterStatu
                 </tr>
               )
             })}
-            {!slice.length && <tr><td colSpan={6} style={{ padding: 22, textAlign: 'center', color: '#667085' }}>No patients match this filter.</td></tr>}
+            {!slice.length && <tr><td colSpan={cols.length} style={{ padding: 22, textAlign: 'center', color: '#667085' }}>No patients match this filter.</td></tr>}
           </tbody>
         </table>
         {rows.length > PAGE && (

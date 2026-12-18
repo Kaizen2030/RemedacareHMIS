@@ -37,24 +37,24 @@ export default function QueuePanel({ visit, hospitalId, warnings, waitText, stag
   const emerg = visit.priority === 'Emergency'
   const step = stepLabel(visit.status)
   const btn = { fontSize: 12.5, fontWeight: 600, padding: '7px 8px', borderRadius: 8, cursor: 'pointer', border: '1px solid #D0D5DD', background: '#fff', color: '#344054' }
-  const head = { fontSize: 11, fontWeight: 700, color: '#0F6E56', textTransform: 'uppercase', letterSpacing: '.03em', margin: '12px 0 6px' }
+  const head = { fontSize: 11, fontWeight: 700, color: '#0F6E56', textTransform: 'uppercase', letterSpacing: '.03em', margin: '18px 0 8px' }
   const allergies = p.allergies && !/^none/i.test(String(p.allergies).trim()) ? p.allergies : null
   const kin = p.next_of_kin_name ? `${p.next_of_kin_name}${p.next_of_kin_relationship ? ` (${String(p.next_of_kin_relationship).toLowerCase()})` : ''}${p.next_of_kin_phone ? ` · ${p.next_of_kin_phone}` : ''}` : ''
 
   return (
     <aside aria-label="Patient details" style={{ background: '#fff', border: '1px solid #EAECF0', borderRadius: 12, overflow: 'hidden', position: 'sticky', top: 8, alignSelf: 'start' }}>
-      <div style={{ padding: '10px 14px', background: emerg ? '#FEF3F2' : '#F9FAFB', borderBottom: '1px solid #EAECF0' }}>
+      <div style={{ padding: '14px 20px', background: emerg ? '#FEF3F2' : '#F9FAFB', borderBottom: '1px solid #EAECF0' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
           <span style={{ fontSize: 11, fontWeight: 800, color: emerg ? '#B42318' : '#475467', textTransform: 'uppercase' }}>
             {[emerg ? 'Emergency' : visit.priority !== 'Normal' && visit.priority, `with ${stageLabel}`, waitText].filter(Boolean).join(' · ')}</span>
           <button type="button" aria-label="Close" onClick={onClose} style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 16, color: '#667085', lineHeight: 1 }}>×</button>
         </div>
-        <div style={{ fontSize: 16, fontWeight: 800, color: '#101828' }}>{p.full_name || 'Patient'}</div>
+        <div style={{ fontSize: 19, fontWeight: 800, color: '#101828', margin: '2px 0' }}>{p.full_name || 'Patient'}</div>
         <div style={{ fontSize: 12, color: '#475467' }}>{[p.age && `${p.age} y`, p.gender, visit.visit_number, payer].filter(Boolean).join(' · ')}</div>
         {kin && <div style={{ fontSize: 12, color: '#475467' }}>{Number(p.age) < 18 ? 'Guardian' : 'Next of kin'}: {kin}</div>}
       </div>
 
-      <div style={{ padding: '4px 14px 14px' }}>
+      <div style={{ padding: '6px 20px 20px' }}>
         {(visit.chief_complaint || warnings.length > 0) && (
           <div style={{ marginTop: 10, background: '#FEF3F2', border: '1px solid #FECDCA', borderRadius: 8, padding: '7px 10px', fontSize: 12.5, color: '#912018' }}>
             {visit.chief_complaint && <div><b>Complaint:</b> {visit.chief_complaint}</div>}
@@ -69,11 +69,11 @@ export default function QueuePanel({ visit, hospitalId, warnings, waitText, stag
         {vitals === undefined && <div style={{ fontSize: 12, color: '#667085' }}>Loading…</div>}
         {vitals === null && <div style={{ fontSize: 12.5, color: '#667085', background: '#F9FAFB', borderRadius: 8, padding: '8px 10px' }}>Not taken yet for this visit.</div>}
         {vitals && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
             {vitalTiles(vitals).map(([val, lab, bad]) => (
-              <div key={lab} style={{ border: `1px solid ${bad ? '#FECDCA' : '#EAECF0'}`, background: bad ? '#FEF3F2' : '#fff', borderRadius: 8, padding: '5px 8px' }}>
-                <div style={{ fontSize: 15, fontWeight: 800, color: bad ? '#B42318' : '#101828' }}>{val}</div>
-                <div style={{ fontSize: 11, color: '#667085' }}>{lab}</div>
+              <div key={lab} style={{ border: `1px solid ${bad ? '#FECDCA' : '#EAECF0'}`, background: bad ? '#FEF3F2' : '#fff', borderRadius: 8, padding: '9px 12px' }}>
+                <div style={{ fontSize: 19, fontWeight: 800, color: bad ? '#B42318' : '#101828' }}>{val}</div>
+                <div style={{ fontSize: 12, color: '#667085' }}>{lab}</div>
               </div>
             ))}
           </div>
