@@ -1,7 +1,7 @@
 import ConsultationPrescriptions from './ConsultationPrescriptions'
 import DiagnosisPicker from '../../components/DiagnosisPicker'
 import { ClerkingPaste, ClerkingSections } from '../../components/ClerkingNotes'
-import { appendText, composeNotes, mergeSections, parseNotes } from '../../utils/clerking'
+import { addNoteToForm, fillBackground, lastBackground } from '../../utils/clerking'
 import { PatientBanner } from '../../ui'
 import SpecialtyAssessment from './SpecialtyAssessment'
 import GrowthPanel, { isUnderFive } from './GrowthPanel'
@@ -52,20 +52,9 @@ export default function ConsultationForm({
 }) {
   const chronic = patient?.chronic_conditions
   const known = (Array.isArray(chronic) ? chronic : String(chronic || '').split(/[,;]/)).map((x) => String(x).trim()).filter(Boolean)
-  // background that rarely changes, from the newest earlier visit that has it
-  const background = previousConsultations.map((c) => {
-    const got = parseNotes('history', c.history || c.subjective_notes)
-    return Object.fromEntries(['past', 'drugs', 'obs', 'birth', 'family', 'social'].filter((k) => got[k]).map((k) => [k, got[k]]))
-  }).find((x) => Object.keys(x).length)
-  const bringBackground = () => setForm((f) => ({ ...f, history: composeNotes('history', { ...background, ...parseNotes('history', f.history) }) }))
-  const addNote = (note) => setForm((f) => ({
-    ...f,
-    presenting_complaint: appendText(f.presenting_complaint, note.complaint, '; '),
-    diagnosis: appendText(f.diagnosis, note.diagnosis, '; '),
-    history: composeNotes('history', mergeSections(parseNotes('history', f.history), note.history)),
-    examination_findings: composeNotes('exam', mergeSections(parseNotes('exam', f.examination_findings), note.exam)),
-    treatment_plan: composeNotes('plan', mergeSections(parseNotes('plan', f.treatment_plan), note.plan)),
-  }))
+  const background = lastBackground(previousConsultations)
+  const bringBackground = () => setForm((f) => ({ ...f, history: fillBackground(f.history, background) }))
+  const addNote = (note) => setForm((f) => addNoteToForm(f, note))
   if (accessBlocked) return <div role="alert" style={{ padding: 16, background: '#FEF3F2', color: '#B42318', borderRadius: 10, fontWeight: 700 }}>This record is confidential. Open it again and give a reason to continue.</div>
   return (
     <div>

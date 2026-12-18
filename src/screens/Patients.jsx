@@ -14,6 +14,7 @@ import { isSelfPayMethod, notifySentToCashier, unpaidInvoiceFields } from '../ut
 import { notifyError, notifySuccess, notifyWarning } from '../notifications'
 import { NetworkPatientImport, PatientNetworkPanel } from './patients/NetworkTools'
 import { ClerkingView } from '../components/ClerkingNotes'
+import DoctorAssessment from './patients/DoctorAssessment'
 import QueueBoard from './patients/QueueBoard'
 import { useNarrow } from '../ui'
 
@@ -140,7 +141,6 @@ const [showDuplicates, setShowDuplicates] = useState(false)
 
  // doctor modal
  const [showDoctor, setShowDoctor] = useState(null)
- const [doctorForm, setDoctorForm] = useState({ doctor_id:'', doctor_name:'', speciality:'', notes:'' })
 
  // lab modal
  const [showLab, setShowLab] = useState(null)
@@ -161,10 +161,9 @@ const [showDuplicates, setShowDuplicates] = useState(false)
  const departmentOptions = useMemo(
   () => [...new Set([
    ...configuredDepartments.map(dept => dept?.name).filter(Boolean),
-   doctorForm.speciality,
    pharmaForm.refer_department,
   ].filter(Boolean))],
-  [configuredDepartments, doctorForm.speciality, pharmaForm.refer_department]
+  [configuredDepartments, pharmaForm.refer_department]
  )
 
  // view detail modal
@@ -842,7 +841,10 @@ async function openPatientTimeline(record, highlightedVisitId = null) {
   supabase.from('workflow_events').select('id, patient_id, visit_id, source_module, event_type, record_id, payload, created_at').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(100),
   ])
 
-  const consultationsByVisit = Object.fromEntries((consultationsResult.data || []).map(item => [item.visit_id, item]))
+  const consultationsByVisit = (consultationsResult.data || []).reduce((acc, item) => {
+   (acc[item.visit_id] ||= []).push(item)
+   return acc
+  }, {})
   const prescriptionsByVisit = (prescriptionsResult.data || []).reduce((acc, item) => {
    if (!acc[item.visit_id]) acc[item.visit_id] = []
    acc[item.visit_id].push(item)
@@ -860,7 +862,8 @@ async function openPatientTimeline(record, highlightedVisitId = null) {
 
  const timeline = (visitRows || []).map((visit) => ({
    ...visit,
-   consultation: consultationsByVisit[visit.id] || null,
+   consultation: consultationsByVisit[visit.id]?.[0] || null,
+   consultations: consultationsByVisit[visit.id] || [],
    prescriptions: prescriptionsByVisit[visit.id] || [],
    labTests: labsByVisit[visit.id] || [],
    invoice: invoicesByVisit[visit.id] || null,
@@ -1012,25 +1015,13 @@ async function openPatientTimeline(record, highlightedVisitId = null) {
  }
 
  // ── DOCTOR ────────────────────────────────────────────────────────────────
- async function handleSaveDoctor(nextStatus) {
- if (!canDoctor) { notifyWarning('Only doctors, clinical officers and admins can assess patients.'); return }
- if (nextStatus === 'Lab' && !canLab) { notifyWarning('Only doctors can order lab tests.'); return }
- if (nextStatus === 'Admitted' && !canAdmit) { notifyWarning('Only doctors and nurses can process admissions.'); return }
- if (!doctorForm.doctor_name) { notifyWarning('Enter doctor name.'); return }
- setSaving(true)
- const { error } = await supabase.from('visits').update({
- assigned_doctor_name: doctorForm.doctor_name,
- speciality: doctorForm.speciality,
- doctor_notes: doctorForm.notes,
- status: nextStatus,
- }).eq('id', showDoctor.id).eq('hospital_id', hospitalId)
- if (error) { notifyError('Error: ' + error.message); setSaving(false); return }
+ async function handleDoctorSaved(nextStatus) {
+ const visitId = showDoctor.id
  setShowDoctor(null)
- setDoctorForm({ doctor_id:'', doctor_name:'', speciality:'', notes:'' })
  try {
-  window.dispatchEvent(new CustomEvent('remedacare:workflow_changed', { detail: { visit_id: showDoctor.id, status: nextStatus, source: 'patient-doctor-routing' } }))
+  window.dispatchEvent(new CustomEvent('remedacare:workflow_changed', { detail: { visit_id: visitId, status: nextStatus, source: 'patient-doctor-routing' } }))
  } catch (e) {}
- await fetchData(); setSaving(false)
+ await fetchData()
  }
 
  // ── LAB ───────────────────────────────────────────────────────────────────
@@ -1291,7 +1282,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  function openVisitStep(visit) {
   const blankPharma = outcome => ({prescription:'',outcome,ward_id:'',bed_id:'',discharge_notes:'',refer_department:'',refer_ward:''})
   if (visit.status==='Vitals') { setShowVitals(visit); setVitalsForm({weight_kg:'',height_cm:'',bp_systolic:'',bp_diastolic:'',pulse_bpm:'',temperature_c:'',oxygen_sat:'',respiratory_rate:'',blood_sugar:'',recorded_by:''}) }
-  else if (visit.status==='Doctor') { setShowDoctor(visit); setDoctorForm({doctor_id:'',doctor_name:visit.assigned_doctor_name||'',speciality:visit.speciality||'',notes:''}) }
+  else if (visit.status==='Doctor') setShowDoctor(visit)
   else if (visit.status==='Lab') { setShowLab(visit); setLabSelectedTests([]); setLabCategory('Haematology'); setLabPriority('Routine'); setLabNotes(''); setLabCustomTest('') }
   else if (['Pharmacy','Admission Requested','Admitted'].includes(visit.status)) { setShowPharmacy(visit); setPharmaForm(blankPharma(visit.status==='Admission Requested'?'Admitted':'Outpatient')); setWardBeds([]); fetchWards(); loadVisitPrescriptions(visit.id) }
  }
@@ -1522,7 +1513,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  {visit.status==='Doctor' && (
  <button
  style={{...s.actionBtn,...s.btnPurple, ...(canDoctor ? {} : s.btnDisabled)}}
- onClick={()=>{setShowDoctor(visit);setDoctorForm({doctor_id:'',doctor_name:visit.assigned_doctor_name||'',speciality:visit.speciality||'',notes:''})}}
+ onClick={()=>setShowDoctor(visit)}
  disabled={!canDoctor}
  title="Only doctors and clinical officers can assess patients">
  👨‍⚕ Doctor
@@ -2335,102 +2326,10 @@ const referWard = wards.find(w => w.id === refer_ward)
  {/* ════════════════════════════════════════════════════════════════════ */}
  {/* MODAL: DOCTOR */}
  {/* ════════════════════════════════════════════════════════════════════ */}
- {showDoctor && (
- <div style={s.overlay} onClick={()=>setShowDoctor(null)}>
- <div style={{...s.modal,maxWidth:560}} onClick={e=>e.stopPropagation()}>
- <div style={s.modalHeader}>
- <div>
- <h2 style={s.modalTitle}>👨‍⚕ Doctor Assessment</h2>
- <p style={{margin:'4px 0 0',fontSize:13,color:'#888'}}>{showDoctor.patients?.full_name} — {showDoctor.visit_number}</p>
- </div>
- <button style={s.closeBtn} onClick={()=>setShowDoctor(null)} aria-label="Close" title="Close">✕</button>
- </div>
- <div style={s.modalBody}>
- {/* vitals summary if available */}
- {showDoctor.patients?.allergies && (
- <div style={{background:'#FCEBEB',borderRadius:8,padding:'8px 14px',marginBottom:12,fontSize:12,color:'#A32D2D'}}>
- <strong>Allergies:</strong> {showDoctor.patients.allergies}
- </div>
- )}
-
- <div style={s.grid2}>
- <Fld label="Speciality">
- <select style={s.input} value={doctorForm.speciality} onChange={e=>setDoctorForm({...doctorForm,speciality:e.target.value,doctor_id:'',doctor_name:''})}>
- <option value="">-- Select --</option>
- {departmentOptions.map(sp=><option key={sp}>{sp}</option>)}
- </select>
- </Fld>
- <Fld label="Doctor Name *">
- <input style={s.input} placeholder="Dr. ..." value={doctorForm.doctor_name} onChange={e=>setDoctorForm({...doctorForm,doctor_name:e.target.value})}/>
- </Fld>
- </div>
-
- {doctorForm.speciality && (() => {
- const activeDocs = doctors.filter(d => d.speciality === doctorForm.speciality && d.current_shift && !d.current_shift.toLowerCase().includes('off'))
- const offDocs = doctors.filter(d => d.speciality === doctorForm.speciality && (!d.current_shift || d.current_shift.toLowerCase().includes('off')))
- return (
- <>
- {activeDocs.length > 0 && (
- <div style={{marginBottom:14}}>
- <div style={s.sectionLabel}>Doctors on Shift</div>
- {activeDocs.map(doc => (
- <div key={doc.id} onClick={() => setDoctorForm({...doctorForm, doctor_id: doc.id, doctor_name: doc.full_name})}
- style={{padding:12,borderRadius:8,cursor:'pointer',marginBottom:8,display:'flex',justifyContent:'space-between',alignItems:'center',
- border:doctorForm.doctor_id===doc.id?'2px solid #0F6E56':'1px solid #eee',
- background:doctorForm.doctor_id===doc.id?'#E1F5EE':'#fff'}}>
- <div><div style={{fontWeight:600}}>Dr. {doc.full_name}</div><div style={{fontSize:12,color:'#888'}}>{doc.speciality}</div></div>
- <span style={{...s.pill,background:'#E1F5EE',color:'#0F6E56',fontSize:10}}>On Shift</span>
- </div>
- ))}
- </div>
- )}
- {offDocs.length > 0 && (
- <div style={{marginBottom:14}}>
- <div style={s.sectionLabel}>Available Off Duty</div>
- {offDocs.map(doc => (
- <div key={doc.id} onClick={() => setDoctorForm({...doctorForm, doctor_id: doc.id, doctor_name: doc.full_name})}
- style={{padding:12,borderRadius:8,cursor:'pointer',marginBottom:8,display:'flex',justifyContent:'space-between',alignItems:'center',
- border:doctorForm.doctor_id===doc.id?'2px solid #0F6E56':'1px solid #eee',
- background:doctorForm.doctor_id===doc.id?'#E1F5EE':'#fff'}}>
- <div><div style={{fontWeight:600}}>Dr. {doc.full_name}</div><div style={{fontSize:12,color:'#888'}}>{doc.speciality}</div></div>
- <span style={{...s.pill,background:'#F3F4F6',color:'#555',fontSize:10}}>Off Duty</span>
- </div>
- ))}
- </div>
- )}
- </>
- )
- })()}
-
- <Fld label="Doctor Notes / Diagnosis">
- <textarea style={{...s.input,minHeight:80,resize:'vertical'}} placeholder="Diagnosis, findings, referral notes..."
- value={doctorForm.notes} onChange={e=>setDoctorForm({...doctorForm,notes:e.target.value})}/>
- </Fld>
-
- <div style={s.sectionLabel}>Send Patient To →</div>
- <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
- {[
- {label:' Lab Tests', status:'Lab', color:'#A32D2D', bg:'#FCEBEB', disabled:!canLab, title:'Only doctors can order lab tests'},
- {label:' Pharmacy', status:'Pharmacy', color:'#085041', bg:'#E1F5EE'},
- {label:' Admit to Ward', status:'Admitted', color:'#3B6D11', bg:'#EAF3DE', disabled:!canAdmit, title:'Only doctors and nurses can process admissions'},
- {label:'✅ Completed (Go Home)', status:'Completed', color:'#555', bg:'#f0f0f0'},
- ].map(opt=>(
- <button key={opt.status} style={{padding:'14px 10px',border:`2px solid ${opt.bg}`,borderRadius:10,
- background:opt.bg,color:opt.color,fontWeight:700,fontSize:13,
- cursor:(saving || opt.disabled) ? 'not-allowed' : 'pointer',
- opacity:opt.disabled ? 0.4 : 1,
- pointerEvents:opt.disabled ? 'none' : 'auto'}}
- onClick={()=>handleSaveDoctor(opt.status)} disabled={saving || opt.disabled} title={opt.title || undefined}>
- {opt.label}
- </button>
- ))}
- </div>
- </div>
- <div style={s.modalFooter}>
- <button style={s.cancelBtn} onClick={()=>setShowDoctor(null)}>Cancel</button>
- </div>
- </div>
- </div>
+ {showDoctor && canDoctor && (
+  <DoctorAssessment key={showDoctor.id} visit={showDoctor} hospitalId={hospitalId} userRole={userRole} doctors={doctors} departmentOptions={departmentOptions} canLab={canLab} canAdmit={canAdmit} styles={s}
+   onClose={() => setShowDoctor(null)} onSaved={handleDoctorSaved}
+   onOpenFull={navigate && canAccessScreen(userRole, '/consultation') ? () => navigate('consultation', { patientId: showDoctor.patient_id, visitId: showDoctor.id, source: 'patient-queue' }) : null} />
  )}
 
  {/* ════════════════════════════════════════════════════════════════════ */}
@@ -2862,9 +2761,9 @@ const referWard = wards.find(w => w.id === refer_ward)
           </div>
          )}
 
-         {visit.consultation && (canVitals || canDoctor) && (
-          <ClerkingView history={visit.consultation.history || visit.consultation.subjective_notes} exam={visit.consultation.examination_findings || visit.consultation.objective_notes} plan={visit.consultation.treatment_plan || visit.consultation.plan_notes} />
-         )}
+         {(canVitals || canDoctor) && (visit.consultations || []).map((c) => (
+          <ClerkingView key={c.id} history={c.history || c.subjective_notes} exam={c.examination_findings || c.objective_notes} plan={c.treatment_plan || c.plan_notes} />
+         ))}
 
          {visit.consultation?.notes && (
           <div style={s.timelineSection}>

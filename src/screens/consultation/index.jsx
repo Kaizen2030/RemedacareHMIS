@@ -11,6 +11,7 @@ import { broadcastStewardshipChanged } from '../../utils/workflowEvents'
 import { executeMicrobiologyQuery } from '../../utils/microbiologyResults'
 import { getLabTestsForCategory, LAB_TEST_CATEGORIES } from '../../utils/labCatalog'
 import { logAudit } from '../../utils/audit'
+import { clearLocalConsultationDraft, readLocalConsultationDraft, writeLocalConsultationDraft } from '../../utils/consultationDraft'
 import { buildWorkflowInvoiceNote, createServiceLine, SERVICE_SOURCES, stringifyServiceLines } from '../../utils/workflowBilling'
 import { generateSampleBarcode } from '../../utils/labWorkflow'
 import { checkAMRAlert } from '../../utils/amrAlerts'
@@ -40,7 +41,6 @@ import { priceForPayer } from '../../utils/hospitalConfig'
 
 const DISPOSITIONS = ['OPD - Send Home', 'Admit - Inpatient', 'Refer to Specialist', 'Send to Lab', 'Send to Pharmacy', 'Emergency Admit']
 const SPECIALITIES = ['General Medicine','Paediatrics','Obstetrics & Gynaecology','Surgery','Orthopaedics','ENT','Dermatology','Cardiology','Neurology','Oncology','Urology','Dental','Emergency','Mental Health & Psychiatry','Eye Clinic','Physiotherapy','Nutrition & Dietetics','Community Health','ICU / HDU','Theatre / Surgery','Inpatient / Wards','Maternity','Laboratory','Radiology & Imaging','Pharmacy']
-const CONSULTATION_LOCAL_DRAFT_PREFIX = 'remedacare:consultation-draft:'
 
 // Clinical departments available for specialist referral — grouped by type
 const REFERRAL_DEPARTMENTS = [
@@ -84,31 +84,6 @@ function hasMeaningfulPrescription(row = {}) {
 
 function hasMeaningfulLabOrder(row = {}) {
  return ['test_type', 'notes', 'priority'].some(key => String(row?.[key] || '').trim())
-}
-
-function getConsultationDraftStorageKey(visitId) {
- return `${CONSULTATION_LOCAL_DRAFT_PREFIX}${visitId || 'unknown'}`
-}
-
-function readLocalConsultationDraft(visitId) {
- try {
-  const raw = window.localStorage.getItem(getConsultationDraftStorageKey(visitId))
-  return raw ? JSON.parse(raw) : null
- } catch (_) {
-  return null
- }
-}
-
-function writeLocalConsultationDraft(visitId, payload) {
- try {
-  window.localStorage.setItem(getConsultationDraftStorageKey(visitId), JSON.stringify(payload))
- } catch (_) {}
-}
-
-function clearLocalConsultationDraft(visitId) {
- try {
-  window.localStorage.removeItem(getConsultationDraftStorageKey(visitId))
- } catch (_) {}
 }
 
 export default function Consultation() {

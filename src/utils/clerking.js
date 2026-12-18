@@ -164,3 +164,23 @@ export function sectionsForPatient(group, patient = {}, filled = {}) {
   const ok = { female: !/^m/i.test(p.gender || '') && !(age < 10), child: age < 13 }
   return CLERKING[group].filter((sec) => !sec.only || ok[sec.only] || filled[sec.key])
 }
+
+/** Background that rarely changes, from the newest earlier consultation that has it (null when none). */
+export function lastBackground(consultations = []) {
+  return consultations.map((c) => {
+    const got = parseNotes('history', c.history || c.subjective_notes)
+    return Object.fromEntries(['past', 'drugs', 'obs', 'birth', 'family', 'social'].filter((k) => got[k]).map((k) => [k, got[k]]))
+  }).find((x) => Object.keys(x).length) || null
+}
+/** Fills only the empty background boxes. */
+export const fillBackground = (history, background) => composeNotes('history', { ...background, ...parseNotes('history', history) })
+
+/** Adds a split note (splitFullNote) to a consultation form without losing what is already typed. */
+export const addNoteToForm = (form, note) => ({
+  ...form,
+  presenting_complaint: appendText(form.presenting_complaint, note.complaint, '; '),
+  diagnosis: appendText(form.diagnosis, note.diagnosis, '; '),
+  history: composeNotes('history', mergeSections(parseNotes('history', form.history), note.history)),
+  examination_findings: composeNotes('exam', mergeSections(parseNotes('exam', form.examination_findings), note.exam)),
+  treatment_plan: composeNotes('plan', mergeSections(parseNotes('plan', form.treatment_plan), note.plan)),
+})
