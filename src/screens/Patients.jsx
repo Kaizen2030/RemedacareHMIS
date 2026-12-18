@@ -13,6 +13,7 @@ import { openRadiologyReportPrintWindow } from '../utils/radiology'
 import { isSelfPayMethod, notifySentToCashier, unpaidInvoiceFields } from '../utils/payments/invoices'
 import { notifyError, notifySuccess, notifyWarning } from '../notifications'
 import { NetworkPatientImport, PatientNetworkPanel } from './patients/NetworkTools'
+import { ClerkingView } from '../components/ClerkingNotes'
 import QueueBoard from './patients/QueueBoard'
 import { useNarrow } from '../ui'
 
@@ -2859,6 +2860,10 @@ const referWard = wards.find(w => w.id === refer_ward)
            <div style={s.viewLabel}>Chief Complaint</div>
            <div style={s.viewVal}>{visit.chief_complaint}</div>
           </div>
+         )}
+
+         {visit.consultation && (canVitals || canDoctor) && (
+          <ClerkingView history={visit.consultation.history || visit.consultation.subjective_notes} exam={visit.consultation.examination_findings || visit.consultation.objective_notes} plan={visit.consultation.treatment_plan || visit.consultation.plan_notes} />
          )}
 
          {visit.consultation?.notes && (

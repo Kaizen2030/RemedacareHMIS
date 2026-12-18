@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import supabase from '../../supabase'
 import { useHospital } from '../../context'
 import { colors as C } from '../../theme'
+import { ClerkingView } from '../../components/ClerkingNotes'
 import { readSubstitution } from '../../utils/substitution'
 
 const when = (value) => (value ? new Date(value).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
@@ -98,8 +99,7 @@ export default function PharmacyPatientHistory({ group }) {
       <div style={{ display: 'grid', gap: 6 }}>
         <Row label="Diagnosis">{current && (diagnosisOf(current) ? <b>{diagnosisOf(current)}</b> : null)}</Row>
         <Row label="Complaint">{clip(current?.presenting_complaint || group.chiefComplaint)}</Row>
-        <Row label="Findings">{clip(current?.examination_findings || current?.objective_notes)}</Row>
-        <Row label="Plan">{clip(current?.treatment_plan || current?.plan_notes)}</Row>
+        {current && <ClerkingView history={current.history || current.subjective_notes} exam={current.examination_findings || current.objective_notes} plan={current.treatment_plan || current.plan_notes} />}
         <Row label="Pregnancy">{current?.pregnancy_status && !/^(no|not|n\/a)/i.test(current.pregnancy_status) ? current.pregnancy_status : null}</Row>
         <Row label="Allergies">{group.allergies ? <span style={{ color: C.danger, fontWeight: 700 }}>{group.allergies}</span> : 'None recorded'}</Row>
         <Row label="Chronic">{group.chronicConditions ? clip(Array.isArray(group.chronicConditions) ? group.chronicConditions.join(', ') : group.chronicConditions, 120) : null}</Row>

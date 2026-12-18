@@ -28,6 +28,7 @@ import DepartmentMyLeave from './DepartmentMyLeave'
 import DepartmentProtocols from './DepartmentProtocols'
 import { ROLE_GROUPS, staffRoleGroup } from '../../utils/staffRoles'
 import DepartmentServices, { billableServices, billDepartmentServices, loadDepartmentServices, ServicePicker } from './DepartmentServices'
+import { ClerkingSections, ClerkingView } from '../../components/ClerkingNotes'
 import SpecialtyAssessment from '../consultation/SpecialtyAssessment'
 import { friendlyScheduleError } from '../../utils/scheduling'
 import HospitalWorkflowBoard from '../HospitalWorkflowBoard'
@@ -1536,7 +1537,7 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
                     <span style={{ ...sp, background: accentBg, color: accentColor }}>{c.disposition || '—'}</span>
                   </div>
                   {c.presenting_complaint && <div style={{ fontSize: 12, color: '#555', marginBottom: 4 }}><strong>Complaint:</strong> {c.presenting_complaint}</div>}
-                  {c.treatment_plan && <div style={{ fontSize: 12, color: '#555', marginBottom: 4 }}><strong>Treatment:</strong> {c.treatment_plan}</div>}
+                  <ClerkingView history={c.history || c.subjective_notes} exam={c.examination_findings || c.objective_notes} plan={c.treatment_plan || c.plan_notes} />
                   {c.notes && <div style={{ fontSize: 12, color: '#555' }}><strong>Notes:</strong> {c.notes}</div>}
                 </div>
               ))
@@ -1620,14 +1621,10 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
               <label style={lbl}>Presenting Complaint / Reason for Referral</label>
               <input style={inp} placeholder="What is the patient presenting with?" value={form.presenting_complaint} onChange={e => setForm({ ...form, presenting_complaint: e.target.value })} />
             </div>
-            <div style={fg}>
-              <label style={lbl}>History & Specialist Findings</label>
-              <textarea style={{ ...inp, height: 75, resize: 'vertical' }} placeholder="Specialist's history, relevant background, onset..." value={form.history} onChange={e => setForm({ ...form, history: e.target.value })} />
-            </div>
-            <div style={fg}>
-              <label style={lbl}>Examination Findings</label>
-              <textarea style={{ ...inp, height: 70, resize: 'vertical' }} placeholder="Specialist examination findings specific to this department..." value={form.examination_findings} onChange={e => setForm({ ...form, examination_findings: e.target.value })} />
-            </div>
+            <ClerkingSections key={`history-${visit.id}`} group="history" startOpen patient={visit.patients} value={form.history}
+              onChange={text => setForm(f => ({ ...f, history: text }))} />
+            <ClerkingSections key={`exam-${visit.id}`} group="exam" patient={visit.patients} value={form.examination_findings}
+              onChange={text => setForm(f => ({ ...f, examination_findings: text }))} />
             {hospitalId && visit.patient_id && (
               <div style={{ marginBottom: 12 }}>
                 <SpecialtyAssessment hospitalId={hospitalId} patientId={visit.patient_id} visitId={visit.id} speciality={form.speciality || department} doctorName={form.doctor_name}
@@ -1647,10 +1644,7 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
                 <input style={inp} placeholder="e.g. I21.0" value={form.icd_code} onChange={e => setForm({ ...form, icd_code: e.target.value })} />
               </div>
             </div>
-            <div style={fg}>
-              <label style={lbl}>Treatment Plan & Management</label>
-              <textarea style={{ ...inp, height: 65, resize: 'vertical' }} placeholder="Specialist's recommended treatment, procedures, interventions..." value={form.treatment_plan} onChange={e => setForm({ ...form, treatment_plan: e.target.value })} />
-            </div>
+            <ClerkingSections key={`plan-${visit.id}`} group="plan" value={form.treatment_plan} onChange={text => setForm(f => ({ ...f, treatment_plan: text }))} />
             <div style={fg}>
               <label style={lbl}>Additional Notes</label>
               <textarea style={{ ...inp, height: 55, resize: 'vertical' }} placeholder="Any further notes or observations..." value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} />

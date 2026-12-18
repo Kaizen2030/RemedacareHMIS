@@ -28,6 +28,7 @@ import {
 } from '../../utils/consultationClinical'
 import { inferChronicConditionHint } from '../../utils/chronicDisease'
 import ConsultationForm from './ConsultationForm'
+import { ClerkingView } from '../../components/ClerkingNotes'
 import ConsultationLabResults from './ConsultationLabResults'
 import ConsultationQueue from './ConsultationQueue'
 import { isSelfPayMethod, unpaidInvoiceFields } from '../../utils/payments/invoices'
@@ -1737,8 +1738,7 @@ async function handleSave() {
               <span style={{ ...s.pill, background: '#E1F5EE', color: '#0F6E56', fontSize: '11px' }}>{c.disposition || '—'}</span>
              </div>
              {c.presenting_complaint && <div style={s.historyRow}><span style={s.historyLabel}>Complaint</span><span>{c.presenting_complaint}</span></div>}
-             {c.examination_findings && <div style={s.historyRow}><span style={s.historyLabel}>Findings</span><span>{c.examination_findings}</span></div>}
-             {c.treatment_plan && <div style={s.historyRow}><span style={s.historyLabel}>Treatment</span><span>{c.treatment_plan}</span></div>}
+             <ClerkingView history={c.history || c.subjective_notes} exam={c.examination_findings || c.objective_notes} plan={c.treatment_plan || c.plan_notes} />
              {c.notes && <div style={s.historyRow}><span style={s.historyLabel}>Notes</span><span>{c.notes}</span></div>}
             </div>
            ))

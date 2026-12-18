@@ -1,5 +1,7 @@
 import ConsultationPrescriptions from './ConsultationPrescriptions'
 import DiagnosisPicker from '../../components/DiagnosisPicker'
+import { ClerkingPaste, ClerkingSections } from '../../components/ClerkingNotes'
+import { appendText, composeNotes, mergeSections, parseNotes } from '../../utils/clerking'
 import { PatientBanner } from '../../ui'
 import SpecialtyAssessment from './SpecialtyAssessment'
 import GrowthPanel, { isUnderFive } from './GrowthPanel'
@@ -46,7 +48,24 @@ export default function ConsultationForm({
   hospitalId = null,
   patientId = null,
   visitId = null,
+  previousConsultations = [],
 }) {
+  const chronic = patient?.chronic_conditions
+  const known = (Array.isArray(chronic) ? chronic : String(chronic || '').split(/[,;]/)).map((x) => String(x).trim()).filter(Boolean)
+  // background that rarely changes, from the newest earlier visit that has it
+  const background = previousConsultations.map((c) => {
+    const got = parseNotes('history', c.history || c.subjective_notes)
+    return Object.fromEntries(['past', 'drugs', 'obs', 'birth', 'family', 'social'].filter((k) => got[k]).map((k) => [k, got[k]]))
+  }).find((x) => Object.keys(x).length)
+  const bringBackground = () => setForm((f) => ({ ...f, history: composeNotes('history', { ...background, ...parseNotes('history', f.history) }) }))
+  const addNote = (note) => setForm((f) => ({
+    ...f,
+    presenting_complaint: appendText(f.presenting_complaint, note.complaint, '; '),
+    diagnosis: appendText(f.diagnosis, note.diagnosis, '; '),
+    history: composeNotes('history', mergeSections(parseNotes('history', f.history), note.history)),
+    examination_findings: composeNotes('exam', mergeSections(parseNotes('exam', f.examination_findings), note.exam)),
+    treatment_plan: composeNotes('plan', mergeSections(parseNotes('plan', f.treatment_plan), note.plan)),
+  }))
   if (accessBlocked) return <div role="alert" style={{ padding: 16, background: '#FEF3F2', color: '#B42318', borderRadius: 10, fontWeight: 700 }}>This record is confidential. Open it again and give a reason to continue.</div>
   return (
     <div>
@@ -87,6 +106,10 @@ export default function ConsultationForm({
         <PatientContinuity hospitalId={hospitalId} patientId={patientId} visitId={visitId} diagnoses={form.diagnoses || []} prescriptions={rxList} doctorName={form.doctor_name} />
       )}
       <div style={styles.sectionLabel}>Clinical Information</div>
+      <ClerkingPaste onSplit={addNote}>
+        {background && <button type="button" onClick={bringBackground} title="Fills only the empty boxes. Check them with the patient."
+          style={{ fontSize: 12, fontWeight: 600, padding: '3px 10px', borderRadius: 999, cursor: 'pointer', border: '1px solid #D0D5DD', background: '#fff', color: '#344054' }}>Bring background from last visit</button>}
+      </ClerkingPaste>
       <div style={styles.formGroup}>
         <label style={styles.label}>Presenting Complaint</label>
         <input
@@ -96,24 +119,10 @@ export default function ConsultationForm({
           onChange={e => setForm({ ...form, presenting_complaint: e.target.value })}
         />
       </div>
-      <div style={styles.formGroup}>
-        <label style={styles.label}>History of Presenting Illness</label>
-        <textarea
-          style={{ ...styles.input, height: '80px', resize: 'vertical' }}
-          placeholder="Duration, onset, associated symptoms, relevant past history..."
-          value={form.history}
-          onChange={e => setForm({ ...form, history: e.target.value })}
-        />
-      </div>
-      <div style={styles.formGroup}>
-        <label style={styles.label}>Examination Findings</label>
-        <textarea
-          style={{ ...styles.input, height: '80px', resize: 'vertical' }}
-          placeholder="General appearance, systemic examination findings..."
-          value={form.examination_findings}
-          onChange={e => setForm({ ...form, examination_findings: e.target.value })}
-        />
-      </div>
+      <ClerkingSections key={`history-${visitId}`} group="history" startOpen patient={patient} suggestions={{ past: known }} value={form.history}
+        onChange={text => setForm(f => ({ ...f, history: text }))} />
+      <ClerkingSections key={`exam-${visitId}`} group="exam" patient={patient} value={form.examination_findings}
+        onChange={text => setForm(f => ({ ...f, examination_findings: text }))} />
 
       {hospitalId && patientId && (
         <SpecialtyAssessment hospitalId={hospitalId} patientId={patientId} visitId={visitId} speciality={form.speciality} doctorName={form.doctor_name}
@@ -159,15 +168,7 @@ export default function ConsultationForm({
             if (set.instructions) setForm({ ...form, treatment_plan: [form.treatment_plan, `${set.name}: ${set.instructions}`].filter(Boolean).join('\n') })
           }} />
       )}
-      <div style={styles.formGroup}>
-        <label style={styles.label}>Treatment Plan</label>
-        <textarea
-          style={{ ...styles.input, height: '70px', resize: 'vertical' }}
-          placeholder="Management plan, procedures, referrals..."
-          value={form.treatment_plan}
-          onChange={e => setForm({ ...form, treatment_plan: e.target.value })}
-        />
-      </div>
+      <ClerkingSections key={`plan-${visitId}`} group="plan" value={form.treatment_plan} onChange={text => setForm(f => ({ ...f, treatment_plan: text }))} />
       <div style={styles.formGroup}>
         <label style={styles.label}>Additional Notes</label>
         <textarea
