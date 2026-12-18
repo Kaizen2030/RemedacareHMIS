@@ -42,6 +42,8 @@ test('one row per patient; a click shows tests, results and normal ranges', asyn
   await expect(panel.locator('tr', { hasText: 'Potassium' })).toContainText('3.5–5.1')
   await expect(panel.locator('tr', { hasText: 'Potassium' })).toContainText('High')
   await expect(panel.locator('[data-lab-test="t4"]')).toContainText('Below 3 mg/mmol')
+  await expect(panel.getByRole('region', { name: 'Done' }).getByRole('article')).toHaveCount(2)
+  await expect(panel.getByRole('region', { name: 'Still to do' }).getByRole('article')).toHaveCount(3)
   if (process.env.SHOT) await page.screenshot({ path: 'test-results/lab2.png' })
 
   await panel.locator('[data-lab-test="t5"]').getByRole('button', { name: 'Enter result' }).click()

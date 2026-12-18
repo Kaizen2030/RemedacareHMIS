@@ -16,7 +16,7 @@ const STATUS = {
 }
 const th = { textAlign: 'left', padding: '9px 12px', fontSize: 11, fontWeight: 700, color: '#475467', textTransform: 'uppercase', letterSpacing: '.03em', borderBottom: '1px solid #EAECF0', background: '#F9FAFB' }
 const td = { padding: '9px 12px', fontSize: 13, color: '#344054', verticalAlign: 'middle' }
-const cell = { padding: '6px 12px', fontSize: 13, color: '#344054', verticalAlign: 'top', overflowWrap: 'anywhere' }
+const cell = { padding: '8px 16px', fontSize: 13, color: '#344054', verticalAlign: 'top', overflowWrap: 'anywhere' }
 const ellipsis = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
 const Tag = ({ bg = '#F2F4F7', color = '#344054', children }) => <span style={{ background: bg, color, padding: '2px 8px', borderRadius: 99, fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap' }}>{children}</span>
 
@@ -56,6 +56,7 @@ export default function LabOrdersTab({
   }
   const who = (p) => [p.patient ? getPatientNumber(p.patient) : p.items[0].patient_id ? '' : 'Walk-in', p.patient?.age && `${p.patient.age} y`, p.patient?.gender].filter(Boolean).join(' · ')
   const btn = { ...styles.pageBtn, whiteSpace: 'nowrap' }
+  const box = phone ? { ...cell, padding: '8px 2px 8px 12px', fontSize: 12.5 } : cell
   const primary = { ...btn, background: '#0F6E56', borderColor: '#0F6E56', color: '#fff' }
   const enter = (t) => (isCultureSensitivityTest(t.test_type, t.category) ? openAntibiogramModal(t) : openResultEntry(t))
 
@@ -70,62 +71,81 @@ export default function LabOrdersTab({
 
   const testBlock = (t) => {
     const pending = isOpenTest(t)
+    const cancelled = t.status === 'Cancelled'
     const stage = getWorkflowStage(t)
     const expanded = more === t.id
     const all = resultRows(t)
     const single = all.length === 1
     // a panel such as kidney function has many measurements: hidden until there is a result or "More" is pressed
     const list = pending && !single && !expanded ? [] : all.filter((r) => pending || r.value || single)
+    const table = expanded || list.some((r) => r.value) || !pending
     const tone = statusColors[t.status] || statusColors.Pending || {}
     const sample = getSampleStatusFromLabRow(t)
     const extra = pending ? '' : [single && t.result_value && t.result_text !== t.result_value && t.result_text, t.result_notes].filter(Boolean).join('\n')
     const details = [['Ordered', t.ordered_at && new Date(t.ordered_at).toLocaleString('en-KE')], ['By', t.ordered_by], ['Category', t.category], ['Barcode', t.sample_barcode || 'none yet'], ['Sample', sample],
       ['Technician', t.assigned_to || 'not assigned'], ['Done by', t.performed_by], ['Notes', t.notes]].filter(([, v]) => v)
+    const actions = (
+      <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {nextStep(t)}
+        <button type="button" style={btn} aria-expanded={expanded} aria-label={`${expanded ? 'Less' : 'More'} for ${t.test_type || 'test'}`} onClick={() => setMore(expanded ? null : t.id)}>{expanded ? 'Less' : 'More'}</button>
+      </span>
+    )
     return (
-      <tbody key={t.id} data-lab-test={t.id}>
-        <tr style={{ borderTop: '1px solid #EAECF0', background: '#F9FAFB' }}>
-          <td colSpan={4} style={{ padding: '7px 12px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <b style={{ fontSize: 13, color: '#101828' }}>{t.test_type || t.test_name || 'Lab test'}</b>
-              <Tag bg={tone.bg} color={tone.color}>{stage === 'Ordered' ? 'Waiting for sample' : pending || stage === 'Reviewed' ? stage : t.status}</Tag>
-              {pending && PRIORITY[t.priority] && <Tag bg={PRIORITY[t.priority][0]} color={PRIORITY[t.priority][1]}>{t.priority}</Tag>}
-              <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
-                {nextStep(t)}
-                <button type="button" style={btn} aria-expanded={expanded} aria-label={`${expanded ? 'Less' : 'More'} for ${t.test_type || 'test'}`} onClick={() => setMore(expanded ? null : t.id)}>{expanded ? 'Less' : 'More'}</button>
-              </span>
+      <article key={t.id} data-lab-test={t.id} aria-label={t.test_type || 'Lab test'} style={{ background: '#fff', border: '1px solid #E4E7EC', borderRadius: 12, boxShadow: '0 1px 3px rgba(16,24,40,.08)', overflow: 'hidden', minWidth: 0, display: 'flex', flexDirection: 'column', gridColumn: table ? '1 / -1' : undefined }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '14px 16px 10px' }}>
+          <b style={{ fontSize: 13.5, color: '#101828', overflowWrap: 'anywhere' }}>{!pending && !cancelled && <span aria-hidden="true" style={{ color: '#027A48' }}>✓ </span>}{t.test_type || t.test_name || 'Lab test'}</b>
+          <Tag bg={tone.bg} color={tone.color}>{stage === 'Ordered' ? 'Waiting for sample' : pending || stage === 'Reviewed' ? stage : t.status}</Tag>
+          {pending && PRIORITY[t.priority] && <Tag bg={PRIORITY[t.priority][0]} color={PRIORITY[t.priority][1]}>{t.priority}</Tag>}
+          {table && <span style={{ marginLeft: 'auto' }}>{actions}</span>}
+        </div>
+        {!table && (
+          <>
+            <div style={{ padding: '0 16px 12px', fontSize: 12.5, color: '#475467', flex: 1 }}>
+              {single ? <>Normal: {all[0].range || 'not set'}{all[0].usual && all[0].range && <span style={{ color: '#667085', fontSize: 11.5 }}> (usual)</span>}</> : `${all.length} measurements`}
             </div>
-          </td>
-        </tr>
-        {list.length === 0 && <tr><td colSpan={4} style={{ ...cell, color: '#667085' }}>No result yet · {all.length} measurements</td></tr>}
-        {list.map((r, i) => (
-          <tr key={r.label || i}>
-            <td style={cell}>{r.label || 'Result'}</td>
-            <td style={{ ...cell, whiteSpace: 'pre-wrap', fontWeight: r.value ? 700 : 400, color: !r.value ? '#667085' : r.flag && r.flag !== 'normal' ? FLAG[r.flag][1] : '#101828' }}>{r.value ? `${r.value}${r.unit ? ` ${r.unit}` : ''}` : pending ? 'No result yet' : '—'}</td>
-            <td style={{ ...cell, color: '#475467' }} title={r.usual && r.range ? 'Usual adult range. The lab can type its own when entering the result.' : undefined}>
-              {r.range || 'Not set'}{r.usual && r.range && <span style={{ color: '#667085', fontSize: 11.5 }}> (usual)</span>}
-            </td>
-            <td style={cell}>{r.value && r.flag ? <Tag bg={FLAG[r.flag][2]} color={FLAG[r.flag][1]}>{FLAG[r.flag][0]}</Tag> : ''}</td>
-          </tr>
-        ))}
-        {extra && <tr><td colSpan={4} style={{ ...cell, fontSize: 12.5, whiteSpace: 'pre-wrap' }}>{extra}</td></tr>}
-        {expanded && (
-          <tr>
-            <td colSpan={4} style={{ padding: '8px 12px 12px' }}>
-              <div style={{ fontSize: 12, color: '#475467', lineHeight: 1.7, marginBottom: 8 }}>{details.map(([k, v]) => `${k}: ${v}`).join(' · ')}</div>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <button type="button" style={btn} onClick={() => enter(t)}>{pending ? 'Enter result now' : 'Change result'}</button>
-                {pending && stage !== 'Processing' && stage !== 'Sample Collected' && <button type="button" style={btn} onClick={() => updateStatus(t, 'In Progress')}>In progress</button>}
-                {pending && sample === 'Ordered' && <button type="button" style={btn} onClick={() => updateSampleStatus(t, 'Collected')}>Update sample status</button>}
-                <button type="button" style={btn} onClick={() => { setSelected(t); setAssignTech(t.assigned_to || ''); setShowAssignModal(true) }}>Assign technician</button>
-                <button type="button" style={btn} onClick={() => openSampleLabelPrintWindow(t, patientsById[t.patient_id] || {})}>Print label</button>
-                <button type="button" style={btn} onClick={() => printLabResultReport(t)}>Print report</button>
-              </div>
-            </td>
-          </tr>
+            <div style={{ padding: '0 16px 14px' }}>{actions}</div>
+          </>
         )}
-      </tbody>
+        {table && (
+          <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+            <thead><tr>{[['Test', '27%'], ['Result', '27%'], [phone ? 'Normal' : 'Normal range', '28%'], ['Flag', '18%']].map(([h, width]) => <th key={h} style={{ ...th, width, padding: phone ? '6px 2px 6px 12px' : '6px 16px', background: 'none', borderBottom: 'none' }}>{h}</th>)}</tr></thead>
+            <tbody>
+              {list.map((r, i) => (
+                <tr key={r.label || i} style={{ borderTop: '1px solid #F2F4F7' }}>
+                  <td style={box}>{r.label || 'Result'}</td>
+                  <td style={{ ...box, whiteSpace: 'pre-wrap', fontWeight: r.value ? 700 : 400, color: !r.value ? '#667085' : r.flag && r.flag !== 'normal' ? FLAG[r.flag][1] : '#101828' }}>{r.value ? `${r.value}${r.unit ? ` ${r.unit}` : ''}` : pending ? 'No result yet' : '—'}</td>
+                  <td style={{ ...box, color: '#475467' }} title={r.usual && r.range ? 'Usual adult range. The lab can type its own when entering the result.' : undefined}>
+                    {r.range || 'Not set'}{r.usual && r.range && <span style={{ color: '#667085', fontSize: 11.5 }}> (usual)</span>}
+                  </td>
+                  <td style={box}>{r.value && r.flag ? <Tag bg={FLAG[r.flag][2]} color={FLAG[r.flag][1]}>{FLAG[r.flag][0]}</Tag> : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {extra && <div style={{ margin: '6px 16px 16px', padding: '10px 12px', background: '#F9FAFB', borderRadius: 8, fontSize: 12.5, color: '#344054', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{extra}</div>}
+        {expanded && (
+          <div style={{ padding: '12px 16px 16px', borderTop: '1px solid #EAECF0' }}>
+            <div style={{ fontSize: 12, color: '#475467', lineHeight: 1.7, marginBottom: 8 }}>{details.map(([k, v]) => `${k}: ${v}`).join(' · ')}</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" style={btn} onClick={() => enter(t)}>{pending ? 'Enter result now' : 'Change result'}</button>
+              {pending && stage !== 'Processing' && stage !== 'Sample Collected' && <button type="button" style={btn} onClick={() => updateStatus(t, 'In Progress')}>In progress</button>}
+              {pending && sample === 'Ordered' && <button type="button" style={btn} onClick={() => updateSampleStatus(t, 'Collected')}>Update sample status</button>}
+              <button type="button" style={btn} onClick={() => { setSelected(t); setAssignTech(t.assigned_to || ''); setShowAssignModal(true) }}>Assign technician</button>
+              <button type="button" style={btn} onClick={() => openSampleLabelPrintWindow(t, patientsById[t.patient_id] || {})}>Print label</button>
+              <button type="button" style={btn} onClick={() => printLabResultReport(t)}>Print report</button>
+            </div>
+          </div>
+        )}
+      </article>
     )
   }
+  const testGroup = (title, items) => items.length > 0 && (
+    <section aria-label={title} style={{ marginBottom: 18 }}>
+      <h3 style={{ margin: '0 0 8px', fontSize: 13, fontWeight: 700, color: '#344054' }}>{title} ({items.length})</h3>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 14 }}>{items.map(testBlock)}</div>
+    </section>
+  )
 
   const uncollected = open ? open.items.filter((t) => isOpenTest(t) && getWorkflowStage(t) === 'Ordered') : []
   const panel = open && (
@@ -142,11 +162,10 @@ export default function LabOrdersTab({
         </div>
         {uncollected.length > 1 && <button type="button" style={{ ...primary, marginTop: 8 }} onClick={() => collectSamples(uncollected)}>All {uncollected.length} samples collected</button>}
       </div>
-      <div style={{ overflow: 'auto', maxHeight: phone ? 'none' : 'calc(var(--screen-h, 100vh) - 190px)' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
-          <thead><tr>{[['Test', '27%'], ['Result', '27%'], ['Normal range', '28%'], ['Flag', '18%']].map(([h, width]) => <th key={h} style={{ ...th, width, padding: '7px 12px' }}>{h}</th>)}</tr></thead>
-          {open.items.map(testBlock)}
-        </table>
+      <div style={{ overflow: 'auto', maxHeight: phone ? 'none' : 'calc(var(--screen-h, 100vh) - 190px)', background: '#F9FAFB', padding: '16px 16px 2px' }}>
+        {testGroup('Still to do', open.items.filter(isOpenTest))}
+        {testGroup('Done', open.items.filter((t) => !isOpenTest(t) && t.status !== 'Cancelled'))}
+        {testGroup('Cancelled', open.items.filter((t) => t.status === 'Cancelled'))}
       </div>
     </aside>
   )
