@@ -44,6 +44,7 @@ const RESULT_TEMPLATES = [
 ]
 
 export function matchStructuredTemplate(testType = '', category = '') {
+  if (/urine|uacr/i.test(testType)) return null // a urine creatinine ratio is not a blood kidney panel
   const text = `${testType} ${category}`
   return RESULT_TEMPLATES.find(template => template.matches.test(text)) || null
 }

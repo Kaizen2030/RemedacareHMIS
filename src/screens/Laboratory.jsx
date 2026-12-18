@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QRCodeSVG } from 'qrcode.react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts'
@@ -87,8 +87,18 @@ const AGE_BUCKET_COLORS = {
   critical: { bg: '#FCEBEB', color: '#A32D2D', border: '#F09595' },
 }
 
-const PAGE_SIZE = 100
-const PAGE_SIZE_OPTIONS = [25, 50, 100, 200]
+// Supabase returns at most 1,000 rows per request; a busy day needs every test, or one patient's tests would be split.
+async function fetchAllRows(query) {
+  const rows = []
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data, error } = await query().range(from, from + 999)
+    if (error) return { data: null, error }
+    rows.push(...(data || []))
+    if ((data || []).length < 1000) break
+  }
+  return { data: rows, error: null }
+}
+
 const REFERRAL_LABS = ['Lancet Kenya', 'AAR Healthcare', 'Pathologists Lancet', 'KEMRI', 'Aga Khan Hospital Lab', 'Other']
 const REFERRAL_SAMPLE_TYPES = ['Blood', 'Urine', 'Stool', 'Swab', 'Tissue', 'CSF', 'Other']
 const REFERRAL_TRANSPORT_METHODS = ['In-house', 'Patient carries', 'Courier']
@@ -283,7 +293,6 @@ export default function Laboratory() {
   const [filterStatus, setFilterStatus] = useState('All')
   const [filterPriority, setFilterPriority] = useState('All')
   const [filterCategory, setFilterCategory] = useState('All')
-  const [filterPatient, setFilterPatient] = useState('')
   const [filterSource, setFilterSource] = useState('All')
   const today = new Date().toISOString().split('T')[0]
   const [nowTick, setNowTick] = useState(Date.now())
@@ -378,13 +387,6 @@ export default function Laboratory() {
   const [patientSearch, setPatientSearch] = useState('')
   const [patientResults, setPatientResults] = useState([])
   const [selectedPatient, setSelectedPatient] = useState(null)
-  const [uniquePatients, setUniquePatients] = useState([])
-  const [testPage, setTestPage] = useState(1)
-  const [testPageSize, setTestPageSize] = useState(PAGE_SIZE)
-  const [testTotalCount, setTestTotalCount] = useState(0)
-  const [invoicePage, setInvoicePage] = useState(1)
-  const [invoicePageSize, setInvoicePageSize] = useState(PAGE_SIZE)
-  const [invoiceTotalCount, setInvoiceTotalCount] = useState(0)
 
   const SAMPLE_TYPES = ['Urine', 'Blood', 'Wound Swab', 'Sputum', 'CSF', 'HVS', 'Stool', 'Other']
   const canPostLabResults = canPerformAction(userRole, 'post_lab_results')
@@ -394,27 +396,30 @@ export default function Laboratory() {
     fetchPatients(); fetchLabChargeCodes(); fetchReferrals()
   }, [hospitalId])
 
+  // Live changes reload with the dates on screen now; a burst of changes reloads once.
+  const refresh = useRef(() => {})
+  refresh.current = () => { fetchTests(); fetchInvoices(); fetchReferrals() }
   useEffect(() => {
     if (!hospitalId) return undefined
-    fetchTests(); fetchInvoices(); fetchReferrals()
-    const localHandler = () => { fetchTests(); fetchInvoices(); fetchReferrals() }
+    let timer = null
+    const soon = () => { window.clearTimeout(timer); timer = window.setTimeout(() => refresh.current(), 600) }
     const channel = supabase
       .channel(`laboratory-screen-${hospitalId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_tests', filter: `hospital_id=eq.${hospitalId}` }, () => fetchTests())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `hospital_id=eq.${hospitalId}` }, () => fetchInvoices())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_referrals', filter: `hospital_id=eq.${hospitalId}` }, () => fetchReferrals())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_tests', filter: `hospital_id=eq.${hospitalId}` }, soon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `hospital_id=eq.${hospitalId}` }, soon)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'lab_referrals', filter: `hospital_id=eq.${hospitalId}` }, soon)
       .subscribe()
-    window.addEventListener('remedacare:workflow_changed', localHandler)
+    window.addEventListener('remedacare:workflow_changed', soon)
     return () => {
-      window.removeEventListener('remedacare:workflow_changed', localHandler)
+      window.clearTimeout(timer)
+      window.removeEventListener('remedacare:workflow_changed', soon)
       try { supabase.removeChannel(channel) } catch (_) {}
     }
   }, [hospitalId])
 
   useEffect(() => {
-    if (!hospitalId) return
-    fetchTests(); fetchInvoices(); fetchReferrals()
-  }, [hospitalId, dateFrom, dateTo, testPage, testPageSize, invoicePage, invoicePageSize])
+    if (hospitalId) refresh.current()
+  }, [hospitalId, dateFrom, dateTo])
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowTick(Date.now()), 60000)
@@ -440,41 +445,43 @@ export default function Laboratory() {
     if (fresh) setSelected(prev => ({ ...prev, ...fresh }))
   }, [tests, selected?.id])
 
+  const lastFetch = useRef({ tests: 0, invoices: 0 })
   async function fetchTests() {
-    setLoading(true)
-    const from = dateFrom || today
-    const to = dateTo || today
-    const start = (testPage - 1) * testPageSize
-    const end = testPage * testPageSize - 1
-    const { data, count } = await supabase.from('lab_tests')
-      .select('*', { count: 'exact' })
+    const turn = ++lastFetch.current.tests
+    const { data, error } = await fetchAllRows(() => supabase.from('lab_tests')
+      .select('*')
       .eq('hospital_id', hospitalId)
-      .gte('ordered_at', `${from}T00:00:00`)
-      .lte('ordered_at', `${to}T23:59:59`)
+      .gte('ordered_at', `${dateFrom || today}T00:00:00`)
+      .lte('ordered_at', `${dateTo || today}T23:59:59`)
       .order('ordered_at', { ascending: false })
-      .range(start, end)
-    const tests = data || []
-    setTests(tests)
-    setTestTotalCount(count || 0)
-    setUniquePatients([...new Set(tests.map(t => t.patient_name).filter(Boolean))].sort())
+      .order('id'))
+    if (turn !== lastFetch.current.tests) return // the dates changed while this was loading
+    if (error) notifyError('Lab tests could not be loaded: ' + error.message)
+    else { setTests(data); void fetchMissingPatients(data) }
     setLoading(false)
   }
 
+  // The patient list holds the first 300 names; the lab also needs the number, age and sex of everyone with a test.
+  async function fetchMissingPatients(rows) {
+    const ids = [...new Set(rows.map(t => t.patient_id).filter(id => id && !patientsById[id]))]
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data } = await supabase.from('patients').select('*').eq('hospital_id', hospitalId).in('id', ids.slice(i, i + 100))
+      if (data?.length) setPatients(prev => [...prev, ...data.filter(p => !prev.some(x => x.id === p.id))])
+    }
+  }
+
   async function fetchInvoices() {
-    const from = dateFrom || today
-    const to = dateTo || today
-    const start = (invoicePage - 1) * invoicePageSize
-    const end = invoicePage * invoicePageSize - 1
-    const { data, count } = await supabase
-      .from('invoices')
-      .select('id, visit_id, patient_id, patient_name, invoice_no, services, amount_kes, paid_kes, balance_kes, payment_method, status, notes, created_at', { count: 'exact' })
+    const turn = ++lastFetch.current.invoices
+    const base = 'id, visit_id, patient_id, patient_name, invoice_no, services, amount_kes, paid_kes, balance_kes, payment_method, status, notes, created_at'
+    const load = columns => fetchAllRows(() => supabase.from('invoices')
+      .select(columns)
       .eq('hospital_id', hospitalId)
-      .gte('created_at', `${from}T00:00:00`)
-      .lte('created_at', `${to}T23:59:59`)
+      .gte('created_at', `${dateFrom || today}T00:00:00`)
+      .lte('created_at', `${dateTo || today}T23:59:59`)
       .order('created_at', { ascending: false })
-      .range(start, end)
-    setInvoices(data || [])
-    setInvoiceTotalCount(count || 0)
+      .order('id'))
+    const { data, error } = await executeWithFallback(() => load(`${base}, insurer`), () => load(base))
+    if (turn === lastFetch.current.invoices && !error) setInvoices(data)
   }
 
   async function fetchReferrals() {
@@ -579,7 +586,8 @@ export default function Laboratory() {
       .eq('hospital_id', hospitalId)
       .order('full_name')
       .limit(300)
-    setPatients(data || [])
+    const first = data || []
+    setPatients(prev => [...first, ...prev.filter(p => !first.some(x => x.id === p.id))])
   }
 
   function searchPatients(q) {
@@ -1249,6 +1257,18 @@ export default function Laboratory() {
     if (selected?.id === test.id) setSelected({ ...selected, status, sample_status: nextSampleStatus })
   }
 
+  async function collectSamples(list) {
+    const ids = list.map(test => test.id)
+    const save = payload => supabase.from('lab_tests').update(payload).eq('hospital_id', hospitalId).in('id', ids)
+    const { error } = await executeWithFallback(
+      () => save({ sample_status: 'Collected', sample_collected_at: new Date().toISOString() }),
+      () => save({ sample_status: 'Collected' }),
+    )
+    if (error) { notifyError('Samples not marked: ' + error.message); return }
+    notifySuccess(`${ids.length} samples marked as collected.`)
+    fetchTests()
+  }
+
   async function advanceWorkflowStage(test) {
     if (!test) return
     const currentStage = getWorkflowStage(test)
@@ -1405,6 +1425,8 @@ export default function Laboratory() {
     setSaving(false)
   }
 
+  const patientsById = useMemo(() => patients.reduce((acc, p) => { acc[p.id] = p; return acc }, {}), [patients])
+
   const enrichedTests = useMemo(() => tests.map(test => ({
     ...test,
     aging: getAgingMeta(test, nowTick),
@@ -1413,19 +1435,17 @@ export default function Laboratory() {
 
   const filtered = useMemo(() => enrichedTests.filter(t => {
     const query = search.trim().toLowerCase()
-    const matchSearch = !query || [t.test_type, t.patient_name, t.ordered_by, t.assigned_to, t.notes, t.category, t.sample_barcode].some(f => String(f || '').toLowerCase().includes(query))
-    const matchStatus = filterStatus === 'All' || t.status === filterStatus
+    const matchSearch = !query || [t.test_type, t.patient_name, t.ordered_by, t.assigned_to, t.notes, t.category, t.sample_barcode, t.phone, patientsById[t.patient_id]?.patient_number, patientsById[t.patient_id]?.phone].some(f => String(f || '').toLowerCase().includes(query))
     const matchPriority = filterPriority === 'All' || t.priority === filterPriority
     const matchCat = filterCategory === 'All' || t.category === filterCategory
-    const matchPatient = !filterPatient || t.patient_name === filterPatient
     const matchSource = filterSource === 'All' || (filterSource === 'Doctor' ? !!t.visit_id : !t.visit_id)
-    return matchSearch && matchStatus && matchPriority && matchCat && matchPatient && matchSource
+    return matchSearch && matchPriority && matchCat && matchSource
   }).sort((a, b) => {
     const priorityRank = { STAT: 0, Urgent: 1, Routine: 2 }
     const priorityDiff = (priorityRank[a.priority] ?? 9) - (priorityRank[b.priority] ?? 9)
     if (priorityDiff !== 0) return priorityDiff
     return (b.aging?.minutes || 0) - (a.aging?.minutes || 0)
-  }), [enrichedTests, search, filterStatus, filterPriority, filterCategory, filterPatient, filterSource])
+  }), [enrichedTests, search, filterPriority, filterCategory, filterSource, patientsById])
 
   const counts = {
     All: tests.length,
@@ -1536,34 +1556,6 @@ export default function Laboratory() {
     return resultDate.getMonth() === now.getMonth() && resultDate.getFullYear() === now.getFullYear()
   })
 
-  const groupedByPatient = filtered.reduce((acc, t) => {
-    const key = t.patient_name || 'Unknown'
-    if (!acc[key]) acc[key] = []
-    acc[key].push(t)
-    return acc
-  }, {})
-
-  const patientsById = useMemo(() => patients.reduce((acc, p) => { acc[p.id] = p; return acc }, {}), [patients])
-
-  const patientCards = useMemo(() => Object.entries(groupedByPatient).map(([name, items]) => {
-    const latestOrderedAt = items.reduce((l, i) => { const t = new Date(i.ordered_at || 0).getTime(); return t > l ? t : l }, 0)
-    const patientRecord = items.map(i => patientsById[i.patient_id]).find(Boolean) || patients.find(p => p.full_name === name) || null
-    const linkedInvoices = invoices.filter(inv => items.some(test => hasLinkedLabInvoice([inv], test)))
-    const billedTestIds = new Set(items.filter(test => hasLinkedLabInvoice(invoices, test)).map(test => test.id))
-    return {
-      key: name, patientName: name, patient: patientRecord, latestOrderedAt, items,
-      visitId: items.find(i => i.visit_id)?.visit_id || null,
-      pending: items.filter(i => i.status === 'Pending').length,
-      processing: items.filter(i => i.status === 'In Progress').length,
-      completed: items.filter(i => i.status === 'Complete').length,
-      critical: items.filter(i => i.status === 'Critical').length,
-      totalAmount: items.reduce((s, i) => s + (Number(i.amount) || 0), 0),
-      billedAmount: linkedInvoices.reduce((s, i) => s + (Number(i.amount_kes) || 0), 0),
-      balanceAmount: linkedInvoices.reduce((s, i) => s + (Number(i.balance_kes) || 0), 0),
-      billedCount: billedTestIds.size,
-      unbilledTests: items.filter(test => !billedTestIds.has(test.id)),
-    }
-  }).sort((a, b) => b.latestOrderedAt - a.latestOrderedAt), [groupedByPatient, invoices, patients, patientsById])
 
   if (loading) return (
     <div style={s.loadWrap}><div style={s.spinner} /><p style={{ color: '#0F6E56', marginTop: 12 }}>Loading Lab...</p>
@@ -1835,93 +1827,18 @@ export default function Laboratory() {
       {/* TESTS VIEW */}
       {activeTab === 'tests' && (
         <LabOrdersTab
-          styles={s}
-          filterStatus={filterStatus}
-          setFilterStatus={setFilterStatus}
-          counts={counts}
-          search={search}
-          setSearch={setSearch}
-          dateFrom={dateFrom}
-          setDateFrom={setDateFrom}
-          dateTo={dateTo}
-          setDateTo={setDateTo}
-          filterPatient={filterPatient}
-          setFilterPatient={setFilterPatient}
-          uniquePatients={uniquePatients}
-          filterSource={filterSource}
-          setFilterSource={setFilterSource}
-          filterPriority={filterPriority}
-          setFilterPriority={setFilterPriority}
-          filterCategory={filterCategory}
-          setFilterCategory={setFilterCategory}
-          labTestCategories={LAB_TEST_CATEGORIES}
-          groupedByPatient={groupedByPatient}
-          patientCards={patientCards}
-          setSelected={setSelected}
-          selected={selected}
-          isCultureSensitivityTest={isCultureSensitivityTest}
-          navigate={navigate}
-          formatKES={formatKES}
-          filtered={filtered}
-          statusColors={STATUS_COLORS}
-          sampleStatusColors={SAMPLE_STATUS_COLORS}
-          getSampleStatusFromLabRow={getSampleStatusFromLabRow}
-          priorityColors={PRIORITY_COLORS}
-          invoices={invoices}
-          hasLinkedLabInvoice={hasLinkedLabInvoice}
-          updateStatus={updateStatus}
-          updateSampleStatus={updateSampleStatus}
-          getAgingMeta={getAgingMeta}
-          getWorkflowStage={getWorkflowStage}
-          labStagePipeline={LAB_STAGE_PIPELINE}
-          advanceWorkflowStage={advanceWorkflowStage}
-          getStageActionLabel={getStageActionLabel}
-          openSampleLabelPrintWindow={openSampleLabelPrintWindow}
-          openResultEntry={openResultEntry}
-          printLabResultReport={printLabResultReport}
-          patientsById={patientsById}
-          patients={patients}
-          openAntibiogramModal={openAntibiogramModal}
-          setShowResultModal={setShowResultModal}
-          setResultForm={setResultForm}
-          setAssignTech={setAssignTech}
-          setShowAssignModal={setShowAssignModal}
-          testTotalCount={testTotalCount}
-          tests={tests}
-          testPageSize={testPageSize}
-          setTestPageSize={setTestPageSize}
-          pageSizeOptions={PAGE_SIZE_OPTIONS}
-          testPage={testPage}
-          setTestPage={setTestPage}
-          detailPanel={
-            <LabResultsTab
-              styles={s}
-              selected={selected}
-              setSelected={setSelected}
-              statusColors={STATUS_COLORS}
-              sampleStatusColors={SAMPLE_STATUS_COLORS}
-              getSampleStatusFromLabRow={getSampleStatusFromLabRow}
-              isCultureSensitivityTest={isCultureSensitivityTest}
-              getPatientNumber={getPatientNumber}
-              patientsById={patientsById}
-              patients={patients}
-              setAssignTech={setAssignTech}
-              setShowAssignModal={setShowAssignModal}
-              updateSampleStatus={updateSampleStatus}
-              openSampleLabelPrintWindow={openSampleLabelPrintWindow}
-              openResultEntry={openResultEntry}
-              openAntibiogramModal={openAntibiogramModal}
-              setResultForm={setResultForm}
-              setShowResultModal={setShowResultModal}
-              updateStatus={updateStatus}
-              getAgingMeta={getAgingMeta}
-              getWorkflowStage={getWorkflowStage}
-              labStagePipeline={LAB_STAGE_PIPELINE}
-              advanceWorkflowStage={advanceWorkflowStage}
-              getStageActionLabel={getStageActionLabel}
-              printLabResultReport={printLabResultReport}
-            />
-          }
+          styles={s} tests={enrichedTests} filtered={filtered} patientsById={patientsById} invoices={invoices}
+          selected={selected} setSelected={setSelected} statusColors={STATUS_COLORS} labTestCategories={LAB_TEST_CATEGORIES}
+          filterStatus={filterStatus} setFilterStatus={setFilterStatus} search={search} setSearch={setSearch}
+          dateFrom={dateFrom} setDateFrom={setDateFrom} dateTo={dateTo} setDateTo={setDateTo}
+          filterSource={filterSource} setFilterSource={setFilterSource} filterPriority={filterPriority} setFilterPriority={setFilterPriority}
+          filterCategory={filterCategory} setFilterCategory={setFilterCategory}
+          hasLinkedLabInvoice={hasLinkedLabInvoice} formatKES={formatKES} isCultureSensitivityTest={isCultureSensitivityTest}
+          getAgingMeta={test => getAgingMeta(test, nowTick)} getPatientNumber={getPatientNumber} getWorkflowStage={getWorkflowStage} getStageActionLabel={getStageActionLabel}
+          getSampleStatusFromLabRow={getSampleStatusFromLabRow} advanceWorkflowStage={advanceWorkflowStage} updateStatus={updateStatus}
+          updateSampleStatus={updateSampleStatus} collectSamples={collectSamples} openSampleLabelPrintWindow={openSampleLabelPrintWindow}
+          openResultEntry={openResultEntry} openAntibiogramModal={openAntibiogramModal} printLabResultReport={printLabResultReport}
+          setAssignTech={setAssignTech} setShowAssignModal={setShowAssignModal}
         />
       )}
 
