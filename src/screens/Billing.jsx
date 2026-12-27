@@ -633,38 +633,93 @@ function waitedFor(createdAt) {
   return `${Math.floor(mins / 1440)} day(s)`
 }
 
-/** Live list of patients sent to the cashier by any department. Money is only taken here. */
+/** Live list of patients sent to the cashier by any department. Money is only taken here.
+ *  One row per patient however many departments billed them (lab + pharmacy + ...); open the row to pay each bill.
+ *  Ten patients a page with a search, so a busy day of hundreds stays usable. */
+const QUEUE_PAGE = 10
 function CashierQueue({ queue, canTake, onTake }) {
+  const [openKey, setOpenKey] = useState(null)
+  const [page, setPage] = useState(0)
+  const [find, setFind] = useState('')
   const total = queue.reduce((a, i) => a + Number(i.balance_kes || 0), 0)
+  const patients = useMemo(() => {
+    const map = new Map()
+    for (const inv of queue) {
+      const key = inv.patient_id ? String(inv.patient_id) : `name:${String(inv.patient_name || '').trim().toLowerCase()}`
+      if (!map.has(key)) map.set(key, { key, name: inv.patient_name || 'Patient', bills: [], due: 0, since: inv.created_at, from: new Set() })
+      const p = map.get(key)
+      p.bills.push(inv)
+      p.due += Number(inv.balance_kes || 0)
+      if (new Date(inv.created_at) < new Date(p.since)) p.since = inv.created_at
+      const src = inferInvoiceSource(inv)
+      p.from.add(QUEUE_SOURCE_LABEL[src] || src || 'Billing')
+    }
+    return [...map.values()].sort((a, b) => new Date(a.since) - new Date(b.since))
+  }, [queue])
+  const q = find.trim().toLowerCase()
+  const shown = q ? patients.filter(p => p.name.toLowerCase().includes(q) || p.bills.some(b => String(b.invoice_no || '').toLowerCase().includes(q))) : patients
+  const pages = Math.max(1, Math.ceil(shown.length / QUEUE_PAGE))
+  const cur = Math.min(page, pages - 1)
+  const row = { display: 'grid', gridTemplateColumns: 'minmax(0,1.6fr) minmax(0,1fr) auto auto', gap: 12, alignItems: 'center', padding: '10px 16px', borderTop: `1px solid ${C.border}` }
+  const payBtn = (inv, label = 'Take payment') => (canTake
+    ? <button type="button" style={{ ...css.btn, ...css.btnPri }} onClick={() => onTake(inv)}>{label}</button>
+    : <span style={{ fontSize: 11, color: C.sub }}>cashier only</span>)
   return (
-    <div style={{ ...css.card, marginBottom: '18px', padding: 0, overflow: 'hidden', border: queue.length ? `1px solid ${C.primary}` : css.card.border }}>
+    <section aria-label="Waiting to pay" style={{ ...css.card, marginBottom: '18px', padding: 0, overflow: 'hidden', border: queue.length ? `1px solid ${C.primary}` : css.card.border }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', background: queue.length ? C.primaryL : 'transparent', flexWrap: 'wrap', gap: 8 }}>
         <div style={{ fontWeight: 800, fontSize: 14 }}>
-          Waiting to pay <span style={{ background: C.primary, color: '#fff', borderRadius: 99, padding: '1px 9px', marginLeft: 6, fontSize: 12 }}>{queue.length}</span>
+          Waiting to pay <span style={{ background: C.primary, color: '#fff', borderRadius: 99, padding: '1px 9px', marginLeft: 6, fontSize: 12 }}>{patients.length}</span>
         </div>
+        {patients.length > QUEUE_PAGE && (
+          <input value={find} onChange={e => { setFind(e.target.value); setPage(0) }} placeholder="Find patient or bill no" aria-label="Find in waiting to pay" style={{ ...css.input, width: 220, padding: '6px 10px', fontSize: 12, marginBottom: 0 }} />
+        )}
         <div style={{ fontSize: 12, color: C.sub }}>{queue.length ? `${formatKES(total)} to collect · updates live` : 'No one is waiting. Bills from lab, pharmacy and reception appear here.'}</div>
       </div>
-      {queue.length > 0 && (
-        <div style={{ maxHeight: 280, overflowY: 'auto' }}>
-          {queue.map(inv => {
-            const src = inferInvoiceSource(inv)
-            return (
-              <div key={inv.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.6fr) minmax(0,1fr) auto auto', gap: 12, alignItems: 'center', padding: '10px 16px', borderTop: `1px solid ${C.border}` }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inv.patient_name || 'Patient'}</div>
-                  <div style={{ fontSize: 11, color: C.sub }}>{inv.invoice_no} · from {QUEUE_SOURCE_LABEL[src] || src || 'Billing'}{inv.status === 'Partial' ? ' · part-paid' : ''}</div>
+      {shown.slice(cur * QUEUE_PAGE, cur * QUEUE_PAGE + QUEUE_PAGE).map(p => {
+        const many = p.bills.length > 1
+        const open = openKey === p.key
+        return (
+          <div key={p.key} data-waiting={p.name}>
+            <div style={row}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
+                <div style={{ fontSize: 11, color: C.sub }}>
+                  {many ? `${p.bills.length} bills · ${[...p.from].join(', ')}` : `${p.bills[0].invoice_no} · from ${[...p.from][0]}${p.bills[0].status === 'Partial' ? ' · part-paid' : ''}`}
                 </div>
-                <div style={{ fontSize: 11, color: C.sub }}>waiting {waitedFor(inv.created_at)}</div>
-                <div style={{ fontWeight: 800, fontSize: 14 }}>{formatKES(inv.balance_kes)}</div>
-                {canTake
-                  ? <button type="button" style={{ ...css.btn, ...css.btnPri }} onClick={() => onTake(inv)}>Take payment</button>
-                  : <span style={{ fontSize: 11, color: C.sub }}>cashier only</span>}
               </div>
-            )
-          })}
+              <div style={{ fontSize: 11, color: C.sub }}>waiting {waitedFor(p.since)}</div>
+              <div style={{ fontWeight: 800, fontSize: 14 }}>{formatKES(p.due)}</div>
+              {many
+                ? <button type="button" aria-expanded={open} style={{ ...css.btn, ...(open ? css.btnGhost : css.btnPri) }} onClick={() => setOpenKey(open ? null : p.key)}>{open ? 'Close' : `Take payment (${p.bills.length})`}</button>
+                : payBtn(p.bills[0])}
+            </div>
+            {many && open && (
+              <div role="list" aria-label={`Bills for ${p.name}`} style={{ background: C.bg, padding: '4px 16px 10px 32px' }}>
+                {p.bills.map(inv => {
+                  const src = inferInvoiceSource(inv)
+                  return (
+                    <div role="listitem" key={inv.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto auto', gap: 12, alignItems: 'center', padding: '7px 0', borderTop: `1px solid ${C.border}` }}>
+                      <div style={{ fontSize: 12, color: C.text }}>{inv.invoice_no} · from {QUEUE_SOURCE_LABEL[src] || src || 'Billing'}{inv.status === 'Partial' ? ' · part-paid' : ''} <span style={{ color: C.sub }}>· {waitedFor(inv.created_at)}</span></div>
+                      <div style={{ fontWeight: 700, fontSize: 13 }}>{formatKES(inv.balance_kes)}</div>
+                      {payBtn(inv, 'Pay')}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )
+      })}
+      {pages > 1 && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 16px', borderTop: `1px solid ${C.border}`, fontSize: 12, color: C.sub }}>
+          <span>{cur * QUEUE_PAGE + 1}–{Math.min(shown.length, (cur + 1) * QUEUE_PAGE)} of {shown.length} patients</span>
+          <span style={{ display: 'flex', gap: 6 }}>
+            <button type="button" style={{ ...css.btn, ...css.btnGhost, padding: '4px 10px' }} disabled={cur === 0} onClick={() => setPage(cur - 1)}>Previous</button>
+            <button type="button" style={{ ...css.btn, ...css.btnGhost, padding: '4px 10px' }} disabled={cur >= pages - 1} onClick={() => setPage(cur + 1)}>Next</button>
+          </span>
         </div>
       )}
-    </div>
+    </section>
   )
 }
 
@@ -817,7 +872,7 @@ export default function Billing() {
       .in('status', ['Pending', 'Partial'])
       .gte('created_at', new Date(Date.now() - 3 * 86400000).toISOString())
       .order('created_at', { ascending: true })
-      .limit(100)
+      .limit(1000)
     setCashierQueue((waiting || []).filter(i => Number(i.balance_kes || 0) > 0 && !i.insurer && isSelfPayMethod(i.payment_method)))
     setPatients(pats || [])
     setLabTests(labs || [])

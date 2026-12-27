@@ -16,6 +16,7 @@ function setup() {
   db.seed('invoices', [
     bill('m1', mary, { visit_id: 'v1', status: 'Paid', paid_kes: 500, balance_kes: 0, created_at: ago(0.2) }),
     bill('m2', mary, { visit_id: 'v1', amount_kes: 300, balance_kes: 300, services: JSON.stringify([{ label: 'Metformin 500mg', qty: 53, total: 200 }, { label: 'Atorvastatin 20mg', qty: 30, total: 100 }]) }),
+    bill('m4', mary, { visit_id: 'v2', amount_kes: 400, balance_kes: 400, services: 'Full haemogram', notes: '[source:laboratory]' }),
     bill('m3', mary, { visit_id: 'v2', status: 'Paid', paid_kes: 500, balance_kes: 0, created_at: ago(0.1) }),
     bill('k1', kevin, { visit_id: 'v3', payment_method: 'SHA', insurer: 'SHA', amount_kes: 4000, balance_kes: 4000 }),
     ...many.map((p, i) => bill(`n${i}`, p, { status: 'Paid', paid_kes: 500, balance_kes: 0, created_at: ago(2) })),
@@ -35,14 +36,20 @@ test('one row per patient, pages of 20, the whole history on click; insurance is
   const list = page.getByRole('table', { name: 'Patients billing' })
   await expect(list.locator('tbody tr', { hasText: 'Mary Wanjiru Kamau' })).toHaveCount(1)
   await expect(page.getByText('1–20 of 32 patients')).toBeVisible()
+  // the cashier queue: Mary once, however many departments billed her; open her to pay each bill
+  const waiting = page.getByRole('region', { name: 'Waiting to pay' })
+  await expect(waiting.locator('[data-waiting="Mary Wanjiru Kamau"]')).toHaveCount(1)
+  await expect(waiting).toContainText('KES 700')
+  await waiting.getByRole('button', { name: 'Take payment (2)' }).click()
+  await expect(waiting.getByRole('list', { name: 'Bills for Mary Wanjiru Kamau' }).getByRole('listitem')).toHaveCount(2)
   await expect(list.locator('tbody tr').first()).toContainText('Mary Wanjiru Kamau') // owes money, so first
   await expect(list.locator('tbody tr', { hasText: 'Kevin Ouma Odhiambo' })).toContainText('SHA')
   await expect(list.locator('tbody tr', { hasText: 'Kevin Ouma Odhiambo' })).toContainText('Nothing')
 
   await list.getByRole('button', { name: 'Mary Wanjiru Kamau' }).click()
   const panel = page.getByRole('complementary', { name: 'Patient billing' })
-  await expect(panel).toContainText('3 bills, all dates')
-  await expect(panel).toContainText('Patient owes KES 300')
+  await expect(panel).toContainText('4 bills, all dates')
+  await expect(panel).toContainText('Patient owes KES 700')
   // all departments summed: one list of how she paid
   const paidBy = panel.getByRole('list', { name: 'Paid by' })
   await expect(paidBy.getByRole('listitem')).toHaveCount(2)
