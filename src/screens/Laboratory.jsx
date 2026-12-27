@@ -39,6 +39,7 @@ import LabAnalyserInbox from './laboratory/LabAnalyserInbox'
 import { notifyError, notifySuccess, notifyWarning } from '../notifications'
 import { priceForPayer } from '../utils/hospitalConfig'
 import { insurerFor, visitPayer } from '../utils/payer'
+import { isInpatientVisit, runningBillSummary } from '../utils/visitClose'
 
 // ── Microbiology C&S tests that need antibiogram PDF upload instead of simple result entry ──
 function isCultureSensitivityTest(testType, category) {
@@ -574,7 +575,8 @@ export default function Laboratory() {
         source: SERVICE_SOURCES.LABORATORY,
         sourceId: test.id,
         visitId: test.visit_id || null,
-        summary: `Lab: ${test.test_type}${cc ? '' : ' — price to be set'}`,
+        // ward patient: onto the admission's running bill, paid at discharge
+        summary: (isInpatientVisit(visitRow) ? runningBillSummary : (x) => x)(`Lab: ${test.test_type}${cc ? '' : ' — price to be set'}`),
       }),
     })
     fetchInvoices()

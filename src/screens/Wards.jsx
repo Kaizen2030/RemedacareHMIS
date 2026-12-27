@@ -15,6 +15,9 @@ import { notifyError, notifyInfo, notifySuccess, notifyWarning } from '../notifi
 import { performSyncableAction } from '../utils/offlineSync'
 import { notifyWarning as warnOffline } from '../notifications'
 import { priceForPayer } from '../utils/hospitalConfig'
+import { insurerFor, visitPayer } from '../utils/payer'
+import { isSelfPayMethod } from '../utils/payments/invoices'
+import { finalizeRunningBill, isRunningBill, patientOwes } from '../utils/visitClose'
 
 const WARD_TYPES = ['General', 'ICU', 'Maternity', 'Paediatrics', 'Surgical', 'Cardiac', 'Orthopaedic', 'Oncology', 'Emergency', 'Psychiatric', 'Private', 'Radiology', 'Dental', 'Cardiology', 'Eye', 'Mental Health', 'Physiotherapy', 'Nutrition', 'Community Health']
 const WARD_ICONS = { ICU: 'ICU', Maternity: 'MAT', General: 'GEN', Paediatrics: 'PEDS', Surgical: 'SURG', Cardiac: 'CARD', Orthopaedic: 'ORTHO', Oncology: 'ONC', Emergency: 'ER', Psychiatric: 'MH', Private: 'PVT', Radiology: 'RAD', Dental: 'DENT', Cardiology: 'CARD', Eye: 'EYE', 'Mental Health': 'MH', Physiotherapy: 'PT', Nutrition: 'NUT', 'Community Health': 'CH' }
@@ -468,16 +471,16 @@ async function handleApproveTransfer(transfer) {
  setSaving(false)
  }
 
-async function autoCreateBedChargeInvoice({ bed, wardType, hospitalId }) {
+async function autoCreateBedChargeInvoice({ bed, wardType, hospitalId, visit = null }) {
   try {
     // Check if a bed invoice already exists for this admission
-    const { data: existing } = await supabase
+    const { data: visitBills } = await supabase
       .from('invoices')
-      .select('id')
+      .select('id, notes, visit_id, status')
       .eq('hospital_id', hospitalId)
       .eq('visit_id', bed.visit_id)
       .ilike('notes', `WF|${SERVICE_SOURCES.WARD}|%`)
-      .maybeSingle()
+    const existing = (visitBills || []).some(inv => String(inv.visit_id) === String(bed.visit_id) && inv.status !== 'Cancelled' && inferInvoiceSource(inv) === SERVICE_SOURCES.WARD)
 
     if (existing) return // already billed
 
@@ -502,9 +505,10 @@ async function autoCreateBedChargeInvoice({ bed, wardType, hospitalId }) {
       .eq('code', chargeCode)
       .maybeSingle()
 
+    const payMethod = visitPayer(visit || bed.visits)
     const { amount: nightlyRate } = await priceForPayer(supabase, hospitalId, chargeCode, cc?.unit_price_kes || 2500, {
-      paymentMethod: bed.visits?.admission_payment_method,
-      insurer: bed.patients?.insurer_name || bed.patients?.insurance,
+      paymentMethod: payMethod,
+      insurer: insurerFor(payMethod),
     })
     const amount = nightlyRate * nights
     const serviceLabel = `${cc?.name || 'General Ward'} × ${nights} night${nights !== 1 ? 's' : ''}`
@@ -529,7 +533,8 @@ async function autoCreateBedChargeInvoice({ bed, wardType, hospitalId }) {
       amount_kes: amount,
       paid_kes: 0,
       balance_kes: amount,
-      payment_method: 'Cash',
+      payment_method: payMethod,
+      insurer: insurerFor(payMethod),
       status: 'Pending',
       notes: buildWorkflowInvoiceNote({
         source: SERVICE_SOURCES.WARD,
@@ -713,7 +718,9 @@ async function handleDischarge() {
   bed: selectedBed,
   wardType: wardRecord?.ward_type || 'General',
   hospitalId,
+  visit: bedVisit,
  })
+ await finalizeRunningBill(supabase, hospitalId, selectedBed.visit_id)
 
  await saveDischargeSummaryDraftForAdmission({
   hospitalId,
@@ -748,6 +755,23 @@ async function handleDischarge() {
  } catch (e) {}
  fetchAll()
  setSaving(false)
+ }
+
+ // Final bill: bed-days added, every running-bill item goes to the cashier (cash) or the claim (SHA / insurer)
+ async function makeFinalBill() {
+  if (!selectedBed?.visit_id) return
+  setSaving(true)
+  const wardRecord = wards.find(w => w.id === selectedBed.ward_id)
+  await autoCreateBedChargeInvoice({ bed: selectedBed, wardType: wardRecord?.ward_type || 'General', hospitalId, visit: bedVisit })
+  await finalizeRunningBill(supabase, hospitalId, selectedBed.visit_id)
+  const { data: invs } = await supabase.from('invoices').select('*').eq('hospital_id', hospitalId).eq('visit_id', selectedBed.visit_id)
+  const rows = (invs || []).filter(inv => String(inv.visit_id) === String(selectedBed.visit_id))
+  setBedWorkflow(prev => ({ ...prev, invoices: rows }))
+  setSaving(false)
+  const owes = patientOwes(rows)
+  try { window.dispatchEvent(new CustomEvent('remedacare:workflow_changed', { detail: { visit_id: selectedBed.visit_id, source: 'ward-final-bill' } })) } catch (e) {}
+  if (owes > 0) notifyInfo(`Final bill sent to the cashier: patient pays KES ${owes.toLocaleString('en-KE')}.`)
+  else notifySuccess('Final bill done: nothing for the patient to pay.')
  }
 
  function openAdmitModal(request = null) {
@@ -843,6 +867,8 @@ async function handleDischarge() {
   if (admitForm.request_id) {
    await supabase.from('ward_bed_requests').update({ status: 'Admitted', resolved_at: nowIso }).eq('id', admitForm.request_id)
   }
+  // the visit is now inpatient: drugs, labs and bed-days go onto its running bill
+  await supabase.from('visits').update({ status: 'Admitted' }).eq('id', admitForm.visit_id).eq('hospital_id', hospitalId)
   setSaving(false)
   if (bedError || admissionError) {
    notifyError(`Admission failed: ${(bedError || admissionError)?.message}`)
@@ -1113,7 +1139,12 @@ async function setBedStatus(bed, status) {
   const labTests = bedWorkflow.labTests || []
   const prescriptions = bedWorkflow.prescriptions || []
 
-  const openInvoices = invoices.filter(inv => Number(inv.balance_kes || 0) > 0)
+  // only cash the patient owes blocks discharge; SHA / insurer bills are claimed later
+  const openInvoices = invoices.filter(inv => inv.status !== 'Cancelled' && Number(inv.balance_kes || 0) > 0 && !inv.insurer && isSelfPayMethod(inv.payment_method))
+  const toClaim = invoices.filter(inv => inv.status !== 'Cancelled' && Number(inv.balance_kes || 0) > 0 && (inv.insurer || !isSelfPayMethod(inv.payment_method)))
+  const runningBills = invoices.filter(isRunningBill)
+  const finalBillDone = invoices.some(inv => inferInvoiceSource(inv) === SERVICE_SOURCES.WARD) && runningBills.length === 0
+  const billTotal = invoices.filter(inv => inv.status !== 'Cancelled').reduce((sum, inv) => sum + Number(inv.amount_kes || 0), 0)
   const labTestsWithCharges = labTests.filter(test => Number(test.amount || 0) > 0)
   const unbilledLabs = labTestsWithCharges.filter(test => !invoices.some(inv => {
    const source = inferInvoiceSource(inv)
@@ -1124,13 +1155,13 @@ async function setBedStatus(bed, status) {
   const pharmacyBalance = openInvoices.filter(inv => inferInvoiceSource(inv) === SERVICE_SOURCES.PHARMACY)
   const doctorNoteReady = Boolean(dischargeForm.doctor_note_written || dischargeForm.discharge_notes || dischargeForm.discharge_instructions)
   const rxReady = Boolean(dischargeForm.discharge_prescriptions_written || prescriptions.length)
-  const billReady = openInvoices.length === 0 && unbilledLabs.length === 0 && (dischargeForm.bill_settled || true)
+  const billReady = finalBillDone && openInvoices.length === 0 && unbilledLabs.length === 0
   const summaryReady = Boolean(dischargeForm.discharge_summary_printed)
   const followUpReady = Boolean(dischargeForm.follow_up_appointment_booked || bedFollowUps.some(item => ['Scheduled', 'Confirmed'].includes(item.status)))
   const checklistItems = [
    { key: 'doctor_note_written', label: 'Doctor has written discharge note', checked: doctorNoteReady },
    { key: 'discharge_prescriptions_written', label: 'Discharge prescriptions written', checked: rxReady },
-   { key: 'bill_settled', label: 'Bill settled or credit arrangement signed', checked: billReady },
+   { key: 'bill_settled', label: 'Final bill done and cleared by billing', checked: billReady },
    { key: 'discharge_summary_printed', label: 'Discharge summary printed', checked: summaryReady },
    { key: 'follow_up_appointment_booked', label: 'Follow-up appointment booked', checked: followUpReady },
   ]
@@ -1139,6 +1170,11 @@ async function setBedStatus(bed, status) {
 
   return {
    openInvoices,
+   toClaim,
+   runningBills,
+   finalBillDone,
+   billTotal,
+   owes: patientOwes(invoices),
    unbilledLabs,
    pendingLabResults,
    unreleasedPrescriptions,
@@ -1858,7 +1894,7 @@ async function setBedStatus(bed, status) {
  <div style={{ background: dischargeChecklist.canDischarge ? '#E1F5EE' : '#FFF3DC', borderRadius: 8, padding: '10px 14px', fontSize: 12, color: dischargeChecklist.canDischarge ? '#0F6E56' : '#C07000', marginBottom: 14, border: `1px solid ${dischargeChecklist.canDischarge ? '#B4E5D0' : '#FAC775'}` }}>
  {dischargeChecklist.canDischarge
  ? 'The discharge checklist is complete. You can complete discharge.'
- : `Discharge is blocked: ${dischargeChecklist.openInvoices.length} open invoice(s), ${dischargeChecklist.unbilledLabs.length} unbilled lab test(s), or pending checklist items still need action.`}
+ : `Discharge is blocked: ${!dischargeChecklist.finalBillDone ? 'final bill not done, ' : ''}${dischargeChecklist.openInvoices.length} unpaid bill(s), ${dischargeChecklist.unbilledLabs.length} unbilled lab test(s), or checklist items still open.`}
  <div style={{ marginTop: 6, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
  <span>Pending labs: {dischargeChecklist.pendingLabResults.length}</span>
  <span>Unreleased Rx: {dischargeChecklist.unreleasedPrescriptions.length}</span>
@@ -1866,6 +1902,24 @@ async function setBedStatus(bed, status) {
  <span>Checklist: {dischargeChecklist.readyCount}/{dischargeChecklist.checklistItems.length}</span>
  </div>
  </div>
+ <section aria-label="Final bill" style={{ background: '#fff', border: '1px solid #E6ECE8', borderRadius: 10, padding: 12, marginBottom: 14 }}>
+  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+   <div style={{ flex: 1, minWidth: 0 }}>
+    <div style={{ fontSize: 12, fontWeight: 700, color: '#111' }}>Final bill</div>
+    <div style={{ fontSize: 12, color: '#555', marginTop: 2 }}>
+     {!dischargeChecklist.finalBillDone
+      ? `Running bill KES ${dischargeChecklist.billTotal.toLocaleString('en-KE')} so far${dischargeChecklist.runningBills.length ? ` · ${dischargeChecklist.runningBills.length} ward item(s)` : ''} · bed-days added at the final bill`
+      : dischargeChecklist.owes > 0
+       ? `Patient pays KES ${dischargeChecklist.owes.toLocaleString('en-KE')} at the cashier, then discharge`
+       : 'Cleared: nothing for the patient to pay'}
+     {dischargeChecklist.toClaim.length > 0 && <span style={{ color: '#175CD3', fontWeight: 600 }}> · {dischargeChecklist.toClaim.length} bill(s) claimed from {[...new Set(dischargeChecklist.toClaim.map(inv => inv.insurer || inv.payment_method))].join(', ')}</span>}
+    </div>
+   </div>
+   {!dischargeChecklist.finalBillDone && (
+    <button type="button" style={{ ...s.submitBtn, background: '#0F6E56', padding: '7px 14px', fontSize: 12.5 }} disabled={saving} onClick={makeFinalBill}>{saving ? 'Working...' : 'Make final bill'}</button>
+   )}
+  </div>
+ </section>
  <div style={{ background: '#fff', border: '1px solid #E6ECE8', borderRadius: 10, padding: 12, marginBottom: 14 }}>
   <div style={{ fontSize: 12, fontWeight: 700, color: '#111', marginBottom: 10 }}>Ready for Discharge Checklist</div>
   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

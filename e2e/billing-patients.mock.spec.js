@@ -20,6 +20,8 @@ function setup() {
     bill('m3', mary, { visit_id: 'v2', status: 'Paid', paid_kes: 500, balance_kes: 0, created_at: ago(0.1) }),
     bill('k1', kevin, { visit_id: 'v3', payment_method: 'SHA', insurer: 'SHA', amount_kes: 4000, balance_kes: 4000 }),
     ...many.map((p, i) => bill(`n${i}`, p, { status: 'Paid', paid_kes: 500, balance_kes: 0, created_at: ago(2) })),
+    // a ward patient's drugs: on the running bill, not at the cashier until the final bill
+    bill('w1', many[0], { visit_id: 'v9', created_at: ago(3), notes: 'WF|pharmacy|R1|v9|[Inpatient running bill] Pharmacy receipt' }),
   ])
   // how Mary paid: cash at reception, M-Pesa on the second visit
   db.seed('payments', [
@@ -40,6 +42,7 @@ test('one row per patient, pages of 20, the whole history on click; insurance is
   const waiting = page.getByRole('region', { name: 'Waiting to pay' })
   await expect(waiting.locator('[data-waiting="Mary Wanjiru Kamau"]')).toHaveCount(1)
   await expect(waiting).toContainText('KES 700')
+  await expect(waiting).not.toContainText('Patient Number 1')
   // just the name until opened; a search opens her and shows each department and what it billed
   await expect(waiting.getByRole('list', { name: 'Bills for Mary Wanjiru Kamau' })).toHaveCount(0)
   await expect(waiting).not.toContainText('Metformin')
@@ -85,6 +88,7 @@ test('one row per patient, pages of 20, the whole history on click; insurance is
 test('pharmacy: an SHA patient is billed to SHA and stays open after approving', async ({ page }) => {
   const db = setup()
   db.seed('visits', [{ id: 'v3', hospital_id: HOSPITAL_ID, patient_id: 'p2', status: 'Prescription', visit_number: 'V-3', payment_method: 'SHA', created_at: ago(0) }])
+  db.seed('visits', [{ id: 'v3', hospital_id: HOSPITAL_ID, patient_id: 'p2', status: 'Prescription', visit_type: 'OPD', admission_payment_method: 'SHA', created_at: ago(0) }])
   db.seed('staff', [{ id: 's1', hospital_id: HOSPITAL_ID, full_name: 'Daniel Kiprotich', role: 'Pharmacist', department: 'Pharmacy', status: 'Active' }])
   db.seed('pharmacy_inventory', [{ id: 'i9', hospital_id: HOSPITAL_ID, drug_name: 'Insulin', generic_name: 'Insulin', quantity_in_stock: 20, selling_price: 900, is_active: true }])
   db.seed('prescriptions', [{ id: 'rx9', hospital_id: HOSPITAL_ID, patient_id: 'p2', visit_id: 'v3', patient_name: 'Kevin Ouma Odhiambo', drug_name: 'Insulin', dosage: '10 units', frequency: 'Twice daily', duration: '30 days', quantity: 1, status: 'Pending', created_at: ago(0), visits: { id: 'v3', admission_payment_method: 'SHA' } }])
@@ -113,4 +117,60 @@ test('pharmacy: an SHA patient is billed to SHA and stays open after approving',
   await expect.poll(() => db.tables.prescriptions.find((rx) => rx.id === 'rx9').status, { timeout: 20000 }).toBe('Released')
   // the pharmacy bill goes to SHA, not to the cashier
   await expect.poll(() => posted.some((inv) => inv.patient_id === 'p2' && inv.insurer === 'SHA' && /Insulin/.test(inv.services || '') && /For SHA claim check: Insulin/.test(inv.notes || ''))).toBe(true)
+  // nothing left for this outpatient (drugs out, SHA bill is a claim): the visit closes by itself
+  await expect.poll(() => db.tables.visits.find((v) => v.id === 'v3').status, { timeout: 20000 }).toBe('Completed')
+})
+
+test('ward patient: drugs go to the ward on the running bill, no cashier stop; the visit stays admitted', async ({ page }) => {
+  const db = setup()
+  db.seed('patients', [{ id: 'p3', hospital_id: HOSPITAL_ID, full_name: 'Agnes Wairimu Ward', patient_no: 'RMC-0003' }])
+  db.seed('visits', [{ id: 'v5', hospital_id: HOSPITAL_ID, patient_id: 'p3', status: 'Admitted', visit_type: 'IPD', admission_payment_method: 'Cash', created_at: ago(1) }])
+  db.seed('staff', [{ id: 's1', hospital_id: HOSPITAL_ID, full_name: 'Daniel Kiprotich', role: 'Pharmacist', department: 'Pharmacy', status: 'Active' }])
+  db.seed('pharmacy_inventory', [{ id: 'i5', hospital_id: HOSPITAL_ID, drug_name: 'Ceftriaxone 1g', generic_name: 'Ceftriaxone', quantity_in_stock: 40, selling_price: 300, is_active: true }])
+  db.seed('prescriptions', [{ id: 'rx5', hospital_id: HOSPITAL_ID, patient_id: 'p3', visit_id: 'v5', patient_name: 'Agnes Wairimu Ward', drug_name: 'Ceftriaxone 1g', dosage: '1 g', frequency: 'Once daily', duration: '5 days', quantity: 5, status: 'Pending', created_at: ago(0) }])
+  const posted = []
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/rest\/v1\/invoices/.test(r.url())) posted.push(r.postDataJSON()) })
+  await db.install(page)
+  await page.goto('/#/pharmacy')
+  await page.getByRole('table', { name: 'Pharmacy patients' }).getByRole('row', { name: /Agnes Wairimu Ward/ }).click()
+  const work = page.getByRole('region', { name: 'Pharmacy patient' })
+  await work.getByRole('group', { name: 'Actions' }).getByRole('button', { name: /Approve/ }).click()
+  await work.getByRole('button', { name: /Dispense to ward · running bill/ }).click()
+  const who = page.locator('select').filter({ hasText: 'Select pharmacist' }).last()
+  await who.selectOption((await who.locator('option').allTextContents()).find((o) => o.includes('Daniel')))
+  await page.locator('#release-code').fill('RELEASE')
+  await page.getByRole('button', { name: /Release to ward · running bill/ }).click()
+  await expect.poll(() => db.tables.prescriptions.find((rx) => rx.id === 'rx5').status, { timeout: 20000 }).toBe('Released')
+  // one bill, on the running bill (the cashier sees it at the final bill)
+  await expect.poll(() => posted.filter((inv) => inv.patient_id === 'p3').map((inv) => /\[Inpatient running bill\]/.test(inv.notes || ''))).toEqual([true])
+  await page.waitForTimeout(1500)
+  expect(db.tables.visits.find((v) => v.id === 'v5').status).toBe('Admitted')
+})
+
+test('discharge: final bill adds bed-days and sends the running bill to the cashier; cash owed blocks discharge', async ({ page }) => {
+  const db = new MockSupabase()
+  const agnes = { id: 'p3', hospital_id: HOSPITAL_ID, full_name: 'Agnes Wairimu Ward', patient_no: 'RMC-0003' }
+  const visit = { id: 'v5', hospital_id: HOSPITAL_ID, patient_id: 'p3', status: 'Admitted', visit_type: 'IPD', admission_payment_method: 'Cash', created_at: ago(2) }
+  db.seed('patients', [agnes])
+  db.seed('visits', [visit])
+  db.seed('wards', [{ id: 'w1', hospital_id: HOSPITAL_ID, name: 'General Ward', ward_type: 'General', total_beds: 1, created_at: ago(30) }])
+  db.seed('beds', [{ id: 'b1', hospital_id: HOSPITAL_ID, ward_id: 'w1', bed_number: 'GW-01', status: 'Occupied', patient_id: 'p3', visit_id: 'v5', admitted_at: ago(2.5), patients: agnes, visits: visit }])
+  db.seed('charge_codes', [{ id: 'c1', hospital_id: HOSPITAL_ID, code: 'BED-GENERAL', name: 'General Ward', unit_price_kes: 2000 }])
+  db.seed('invoices', [{ id: 'r1', hospital_id: HOSPITAL_ID, patient_id: 'p3', visit_id: 'v5', patient_name: agnes.full_name, invoice_no: 'INV-r1', amount_kes: 1500, paid_kes: 0, balance_kes: 1500, status: 'Pending', payment_method: 'Cash', services: 'Ceftriaxone 1g × 5', notes: 'WF|pharmacy|R1|v5|[Inpatient running bill] Pharmacy receipt', created_at: ago(1) }])
+  const posted = []
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/rest\/v1\/invoices/.test(r.url())) posted.push(r.postDataJSON()) })
+  await db.install(page)
+  await page.goto('/#/wards')
+  await page.getByText('General Ward').first().click()
+  await page.locator('button[title*="Agnes Wairimu Ward"]').first().click()
+  await page.getByRole('button', { name: 'Start discharge' }).click()
+  const bill = page.getByRole('region', { name: 'Final bill' })
+  await expect(bill).toContainText('Running bill KES 1,500')
+  await expect(page.getByRole('button', { name: /Confirm Discharge/ })).toBeDisabled()
+  await bill.getByRole('button', { name: 'Make final bill' }).click()
+  // bed-days billed to the visit payer; the ward drugs now go to the cashier
+  await expect.poll(() => posted.some((inv) => inv.visit_id === 'v5' && inv.payment_method === 'Cash' && inv.amount_kes === 6000)).toBe(true)
+  await expect.poll(() => db.tables.invoices.find((inv) => inv.id === 'r1').notes).toContain('[Inpatient final bill]')
+  await expect(page.getByRole('button', { name: /Confirm Discharge/ })).toBeDisabled()
+  if (process.env.SHOT) await page.screenshot({ path: 'test-results/ward1.png' })
 })

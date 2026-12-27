@@ -10,6 +10,7 @@ import { colors as C, typography } from '../theme'
 import PaymentModal from '../components/PaymentModal'
 import PaymentsCashUp from '../components/PaymentsCashUp'
 import { isSelfPayMethod } from '../utils/payments/invoices'
+import { closeVisitIfDone, isRunningBill } from '../utils/visitClose'
 import { notifyError, notifyFromLegacyAlert, notifyWarning } from '../notifications'
 import BillingByPatient from './billing/BillingByPatient'
 import { billPayer } from '../utils/billingPatients'
@@ -870,7 +871,8 @@ export default function Billing() {
       .gte('created_at', new Date(Date.now() - 3 * 86400000).toISOString())
       .order('created_at', { ascending: true })
       .limit(1000)
-    setCashierQueue((waiting || []).filter(i => Number(i.balance_kes || 0) > 0 && !i.insurer && isSelfPayMethod(i.payment_method)))
+    // ward running bills wait for the final bill at discharge
+    setCashierQueue((waiting || []).filter(i => Number(i.balance_kes || 0) > 0 && !i.insurer && isSelfPayMethod(i.payment_method) && !isRunningBill(i)))
     setPatients(pats || [])
     setLabTests(labs || [])
     setVisits((vts || []).map(visit => ({
@@ -1577,7 +1579,13 @@ export default function Billing() {
           hospitalId={hospitalId}
           userRole={userRole}
           hospitalProfile={hospitalProfile || { name: hospitalName }}
-          onClose={() => { setPayInv(null); loadData(false) }}
+          onClose={() => {
+            const paidVisit = payInv.visit_id
+            setPayInv(null)
+            loadData(false)
+            // the last cash bill of a visit already through the pharmacy closes it
+            if (paidVisit) void closeVisitIfDone(supabase, hospitalId, paidVisit, { when: ['Pharmacy'] })
+          }}
           onChanged={() => loadData(false)}
         />
       )}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import supabase from '../../supabase'
 import { useNarrow } from '../../ui'
 import { billPayer, groupBillsByPatient, paidByMethod } from '../../utils/billingPatients'
+import { isRunningBill } from '../../utils/visitClose'
 
 const PAGE = 20
 const th = { textAlign: 'left', padding: '8px 12px', fontSize: 11, fontWeight: 700, color: '#475467', textTransform: 'uppercase', letterSpacing: '.03em', borderBottom: '1px solid #EAECF0', background: '#F9FAFB' }
@@ -62,6 +63,7 @@ export default function BillingByPatient({ invoices = [], patientsById = {}, hos
           <b style={{ fontSize: 13.5, color: '#101828', fontFamily: 'monospace' }}>{inv.invoice_no || 'Bill'}</b>
           {statusBadge(inv.status)}
           {insurer ? <Tag bg="#EFF8FF" color="#175CD3">Billed to {insurer}</Tag> : <Tag>{inv.payment_method || 'Cash'}</Tag>}
+          {isRunningBill(inv) && <Tag>Ward running bill · paid at discharge</Tag>}
           <span style={{ marginLeft: 'auto', fontSize: 12, color: '#667085' }}>{day(inv.created_at)}</span>
         </div>
         <div style={{ padding: '0 14px 8px', fontSize: 12.5, color: '#344054' }}>

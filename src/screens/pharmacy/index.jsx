@@ -7,6 +7,7 @@ import useStaff from '../../hooks/useStaff'
 import { resolveDrug, matchesDrugSearch, normalizeDrugText } from '../../utils/pharmacy'
 import { validatePrescriptionPpb } from '../../utils/ppbCatalogue'
 import { executeWithFallback, omitKeys, writeSkippingMissingColumns } from '../../utils/dbCompat'
+import { closeVisitIfDone, isInpatientVisit, runningBillSummary } from '../../utils/visitClose'
 import { broadcastAntibiogramUpdated, broadcastPrescriptionsChanged, broadcastStewardshipChanged, broadcastWorkflowChanged } from '../../utils/workflowEvents'
 import { buildWorkflowInvoiceNote, createServiceLine, parseWorkflowInvoiceNote, SERVICE_SOURCES, stringifyServiceLines } from '../../utils/workflowBilling'
 import { buildAmrInterventions, summarizeAmrInterventions } from '../../utils/hospitalSignals'
@@ -1023,6 +1024,7 @@ function PatientGroupCard({
   ))
   if (compact) {
     const insured = isInsurancePaymentMethod(group.payer)
+    const onWard = group.drugs.some(rx => isInpatientVisit(rx.visits))
     const paid = approvedDrugs.length > 0 && approvedDrugs.every(rx => quoteState(getRxMeta(rx).quote) === 'paid')
     const billed = approvedDrugs.length > 0 && !paid && approvedDrugs.every(rx => getRxMeta(rx).quote)
     return (
@@ -1058,7 +1060,7 @@ function PatientGroupCard({
           {approvedDrugs.length > 0 && (
             <button type="button" style={{ ...css.btn, ...(paid ? css.btnPri : css.btnBlue) }} disabled={actionBusy || !canReleaseDrugs}
               title={!canReleaseDrugs ? 'Only pharmacists can release drugs' : ''} onClick={() => onRelease(group, approvedDrugs)}>
-              {actionBusy ? 'Working...' : insured ? `2. Bill ${group.payer} & dispense (${approvedDrugs.length})` : paid ? `3. Dispense (${approvedDrugs.length})` : billed ? `Waiting for payment · open (${approvedDrugs.length})` : `2. Bill / dispense (${approvedDrugs.length})`}
+              {actionBusy ? 'Working...' : onWard ? `2. Dispense to ward · running bill (${approvedDrugs.length})` : insured ? `2. Bill ${group.payer} & dispense (${approvedDrugs.length})` : paid ? `3. Dispense (${approvedDrugs.length})` : billed ? `Waiting for payment · open (${approvedDrugs.length})` : `2. Bill / dispense (${approvedDrugs.length})`}
             </button>
           )}
         </div>
@@ -1819,21 +1821,27 @@ export default function Pharmacy() {
     let releasedToday = 0
     const today = new Date().toISOString().split('T')[0]
 
+    // The queue is only what still waits (pending or approved); released and rejected lines are done.
+    let waitingPatients = 0
+    let waitingLines = 0
     grouped.forEach(group => {
       let hasPending = false
+      let waits = false
       group.drugs.forEach(rx => {
         const meta = getRxMeta(rx)
-        totalValue += meta.lineTotal
-        if (getRxStatus(rx) === 'Pending') hasPending = true
+        const st = getRxStatus(rx)
+        if (st === 'Pending' || st === 'Approved') { totalValue += meta.lineTotal; waits = true; waitingLines += 1 }
+        if (st === 'Pending') hasPending = true
         if (getRxStatus(rx) === 'Approved') readyValue += meta.lineTotal
         if ((rx.dispensed_at || '').startsWith(today)) releasedToday += 1
       })
       if (hasPending) pendingPatients += 1
+      if (waits) waitingPatients += 1
     })
 
     return {
-      patientCards: grouped.length,
-      totalLines: statusCounts.All,
+      patientCards: waitingPatients,
+      totalLines: waitingLines,
       totalValue,
       pendingPatients,
       readyValue,
@@ -2408,7 +2416,9 @@ export default function Pharmacy() {
     const splitCashAmount = Math.max(0, Number(form.split_cash_amount || 0))
     const splitMpesaAmount = Math.max(0, Number(form.split_mpesa_amount || 0))
     // The bill starts unpaid; the money is taken in the payment window (real receipt, change, M-Pesa code).
-    const selfPay = !isInsurance && !isCredit && amount > 0
+    // On the ward nothing is pay-first: the drugs go onto the admission's running bill, settled at discharge.
+    const inpatient = selectedItems.some(item => isInpatientVisit(item.rx.visits))
+    const selfPay = !isInsurance && !isCredit && amount > 0 && !inpatient
 
     // ── Pay before dispense (self-pay) ── step 1: bill to the cashier; step 2: release what was paid.
     let paidQuote = null
@@ -2647,7 +2657,7 @@ export default function Pharmacy() {
         source: SERVICE_SOURCES.PHARMACY,
         sourceId: receiptNumber,
         visitId,
-        summary: receiptSummary,
+        summary: inpatient ? runningBillSummary(receiptSummary) : receiptSummary,
       }),
       created_at: soldAt,
     }
@@ -2815,11 +2825,10 @@ export default function Pharmacy() {
       ).entries()]
 
       for (const [currentVisitId, currentStatus] of visitRows) {
-        await supabase
-          .from('visits')
-          .update({ status: nextVisitStatusAfterPharmacyAction(currentStatus) })
-          .eq('id', currentVisitId)
-          .eq('hospital_id', hospitalId)
+        if (nextVisitStatusAfterPharmacyAction(currentStatus) !== 'Pharmacy') continue
+        // Outpatient: closes by itself when nothing is left (no drug, lab or cash bill outstanding)
+        const { closed } = await closeVisitIfDone(supabase, hospitalId, currentVisitId)
+        if (closed) notifyInfo('Visit completed: nothing left for this patient.')
       }
     } catch (e) {
       console.error('Error updating visit status:', e)

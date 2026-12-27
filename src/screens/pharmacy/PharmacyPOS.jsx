@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { matchesDrugSearch } from '../../utils/pharmacy'
 import { parseWorkflowInvoiceNote } from '../../utils/workflowBilling'
 import { pharmacyCdsAlerts } from '../../utils/cds'
+import { isInpatientVisit } from '../../utils/visitClose'
 import CdsAlertList from '../../components/CdsAlertList'
 import { PatientBanner } from '../../ui'
 
@@ -195,13 +196,15 @@ function ReleaseModal({ state, getRxMeta, hospitalName, pharmacistName, pharmacy
   const cdsDanger = cdsAlerts.some(a => a.severity === 'danger')
 
   // Pay-before-dispense: self-paying patients pay at the cashier before anything leaves the shelf.
-  const selfPay = ['Cash', 'M-Pesa'].includes(normalizePaymentMethod(form.payment_method))
+  // Ward patients are never pay-first: drugs go onto the admission's running bill, settled at discharge.
+  const onWard = (state?.group?.drugs || []).some(rx => isInpatientVisit(rx.visits))
+  const selfPay = ['Cash', 'M-Pesa'].includes(normalizePaymentMethod(form.payment_method)) && !onWard
   const cartQuotes = [...new Set(cartItems.map(item => getRxMeta(item.rx)?.quote).filter(Boolean))]
   const quote = cartQuotes.length === 1 ? cartQuotes[0] : null
   const quotePaid = quote && (quote.status === 'Paid' || Number(quote.balance_kes || 0) <= 0)
   const stage = !selfPay ? 'direct' : cartQuotes.length > 1 ? 'mixed' : !quote ? 'bill' : quotePaid ? 'paid' : 'waiting'
   const confirmLabel = {
-    direct: `Release and bill ${normalizePaymentMethod(form.payment_method)} (${formatKES(total)})`,
+    direct: onWard ? `Release to ward · running bill (${formatKES(total)})` : `Release and bill ${normalizePaymentMethod(form.payment_method)} (${formatKES(total)})`,
     bill: `Send bill to cashier (${formatKES(total)})`,
     paid: `Paid — release drugs (${formatKES(total)})`,
     waiting: 'Waiting for payment at cashier',
