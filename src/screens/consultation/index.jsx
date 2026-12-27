@@ -38,6 +38,7 @@ import { notifyError, notifySuccess, notifyWarning } from '../../notifications'
 import usePatientAccessLog from '../../hooks/useAccessLog'
 import { useNarrow } from '../../ui'
 import { priceForPayer } from '../../utils/hospitalConfig'
+import { DOCTOR_STAGES, openSince, sortDoctorQueue } from '../../utils/openVisits'
 
 const DISPOSITIONS = ['OPD - Send Home', 'Admit - Inpatient', 'Refer to Specialist', 'Send to Lab', 'Send to Pharmacy', 'Emergency Admit']
 const SPECIALITIES = ['General Medicine','Paediatrics','Obstetrics & Gynaecology','Surgery','Orthopaedics','ENT','Dermatology','Cardiology','Neurology','Oncology','Urology','Dental','Emergency','Mental Health & Psychiatry','Eye Clinic','Physiotherapy','Nutrition & Dietetics','Community Health','ICU / HDU','Theatre / Surgery','Inpatient / Wards','Maternity','Laboratory','Radiology & Imaging','Pharmacy']
@@ -107,6 +108,7 @@ export default function Consultation() {
  const [billingStatus, setBillingStatus] = useState(null) // { ok, message, amount }
  const [filterSpec, setFilterSpec] = useState('All')
  const [search, setSearch] = useState('')
+ const [patientHits, setPatientHits] = useState([])
  const [tab, setTab] = useState('consult')
  const [lastLocalDraftAt, setLastLocalDraftAt] = useState(null)
 
@@ -403,17 +405,50 @@ const handleRemovePrescriptionRow = index => {
   return () => clearInterval(interval)
  }, [hospitalId])
 
- async function fetchVisits() {
-  if (!selected) setQueueLoading(true)
-  const today = new Date().toISOString().split('T')[0]
+ useEffect(() => {
+  const q = search.trim()
+  if (!hospitalId || q.length < 2) { setPatientHits([]); return undefined }
+  const timer = setTimeout(async () => {
+   const like = `%${q.replace(/[%,()*]/g, ' ')}%`
+   const { data } = await supabase
+    .from('patients')
+    .select('id, full_name, age, gender, patient_number, phone')
+    .eq('hospital_id', hospitalId)
+    .or(`full_name.ilike.${like},patient_number.ilike.${like},phone.ilike.${like}`)
+    .order('full_name')
+    .limit(20)
+   setPatientHits(data || [])
+  }, 300)
+  return () => clearTimeout(timer)
+ }, [search, hospitalId])
+
+ // a patient found by search: their open visit if they are on the queue, otherwise their last visit to read only
+ async function openPatient(patient) {
+  const queued = visits.find(v => String(v.patient_id) === String(patient.id))
+  if (queued) return selectVisit(queued)
   const { data } = await supabase
    .from('visits')
    .select('*, patients(*)')
    .eq('hospital_id', hospitalId)
-   .in('status', ['Doctor', 'OPD'])
-   .gte('created_at', today)
+   .eq('patient_id', patient.id)
+   .order('created_at', { ascending: false })
+   .limit(1)
+  const last = (data || [])[0]
+  if (!last) { notifyWarning(`${patient.full_name || 'This patient'} has no visits yet. Reception registers a visit first.`); return undefined }
+  return selectVisit({ ...last, patients: last.patients || patient, _viewOnly: true })
+ }
+
+ async function fetchVisits() {
+  if (!selected) setQueueLoading(true)
+  // any open visit, not only today's: a patient back from yesterday's lab must still reach the doctor
+  const { data } = await supabase
+   .from('visits')
+   .select('*, patients(*)')
+   .eq('hospital_id', hospitalId)
+   .in('status', DOCTOR_STAGES)
+   .gte('created_at', openSince())
    .order('created_at', { ascending: true })
-  setVisits(data || [])
+  setVisits(sortDoctorQueue((data || []).filter(v => DOCTOR_STAGES.includes(v.status))))
   setQueueLoading(false)
  }
 
@@ -467,7 +502,7 @@ const handleRemovePrescriptionRow = index => {
 
 async function selectVisit(visit) {
   setSelected(visit)
-  setTab('consult')
+  setTab(visit._viewOnly ? 'history' : 'consult')
   setBillingStatus(null)
   setForm({
    presenting_complaint: visit.chief_complaint || '',
@@ -554,7 +589,7 @@ async function selectVisit(visit) {
    .eq('patient_id', visit.patient_id)
    .eq('hospital_id', hospitalId)
    .order('created_at', { ascending: false })
-   .limit(10)
+   .limit(100)
   setPrevConsultations(prev || [])
 
   const { data: activeRxRows } = await supabase
@@ -578,8 +613,9 @@ async function selectVisit(visit) {
    .from('lab_tests')
    .select('*')
    .eq('patient_id', visit.patient_id)
+   .eq('hospital_id', hospitalId)
    .order('ordered_at', { ascending: false })
-   .limit(20)
+   .limit(300)
   setAllPatientLabs(allLabs || [])
 
   const { data: radiologyRows } = await supabase
@@ -775,7 +811,7 @@ async function selectVisit(visit) {
  // ── Billing helpers ──────────────────────────────────────────────────────────
 
  useEffect(() => {
-  if (!selected?.id) return undefined
+  if (!selected?.id || selected._viewOnly) return undefined
 
   const timer = window.setInterval(() => {
    const payload = {
@@ -962,6 +998,7 @@ async function selectVisit(visit) {
  }
 
 async function handleSave() {
+  if (selected?._viewOnly) return
   const diagnosisRows = (form.diagnoses || []).filter(item => String(item?.description || '').trim())
   const primaryDiagnosis = diagnosisRows[0] || null
   const primaryDiagnosisText = primaryDiagnosis?.description || form.diagnosis
@@ -1271,7 +1308,7 @@ async function handleSave() {
  }
 
  async function saveDraft() {
-  if (!selected) return
+  if (!selected || selected._viewOnly) return
   setSavingDraft(true)
  try {
   const draftData = {
@@ -1452,6 +1489,8 @@ async function handleSave() {
       setFilterSpec={setFilterSpec}
       selected={selected}
       onSelect={selectVisit}
+      patientHits={patientHits}
+      onOpenPatient={openPatient}
       loading={queueLoading}
       refresh={fetchVisits}
       styles={phone ? { ...s, leftPanel: { ...s.leftPanel, width: '100%', boxSizing: 'border-box' } } : s}
@@ -1617,10 +1656,16 @@ async function handleSave() {
         </div>
        )}
 
+       {selected._viewOnly && (
+        <div role="status" style={{ margin: '8px 20px 0', background: '#F9FAFB', border: '1px solid #E4E7EC', borderRadius: 10, padding: '8px 14px', fontSize: 12.5, color: '#344054' }}>
+         <b>History only.</b> Last visit {selected.created_at ? new Date(selected.created_at).toLocaleDateString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}{selected.status ? ` · ${selected.status}` : ''}. Not on today's queue: Reception registers a new visit to consult.
+        </div>
+       )}
+
        {/* Tabs */}
        <div style={{ ...s.tabRow, marginTop: hasLabResults || pendingLabsThisVisit.length > 0 ? 12 : 0 }}>
         {[
-         ['consult', ' Consultation'],
+         ...(selected._viewOnly ? [] : [['consult', ' Consultation']]),
          ['vitals', ' Vitals'],
          ['labs', `🔬 Lab Results${labResults.length > 0 ? ` (${labResults.length})` : ''}`],
          ['history', '📁 History'],
@@ -1722,7 +1767,7 @@ async function handleSave() {
         )}
 
         {/* ---- CONSULTATION TAB ---- */}
-        {tab === 'consult' && (
+        {tab === 'consult' && !selected._viewOnly && (
          <ConsultationForm
            accessBlocked={!recordAccessAllowed}
            hospitalId={hospitalId}

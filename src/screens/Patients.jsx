@@ -34,6 +34,7 @@ import { useNarrow } from '../ui'
  * All other buttons are visible but disabled with tooltips.
  */
 
+import { OPEN_STAGES, openSince, withOpenVisits } from '../utils/openVisits'
 import { STEPS, STEP_COLORS, AVATAR_COLORS, BLOOD_GROUP_OPTIONS, REGISTRY_FILTER_DEFAULTS, PATIENT_FOLLOW_UP_STORAGE_KEY, DUPLICATE_SCAN_LIMIT, normalizeText, normalizeDigits, getInitials, hashName, getAvatarStyle, formatCurrency, formatDateTime, formatDate, getAgeBucket, parseAllergyTags, stringifyAllergyTags, buildPatientSearchFields, getPatientPhoneForWhatsApp, getRelativeDaysLabel, getAgeRangeMatch, getRegisteredDateMatch, loadLocalFollowUpFlags, saveLocalFollowUpFlags, samePhoneFamily, detectDuplicatePatientGroups, getDateRange, printReceipt, getPatientCardNumber, printPatientIdCard, printPatientSummary } from './patients/patientHelpers'
 
 function PatientAvatar({ patient, size = 40 }) {
@@ -478,12 +479,20 @@ useEffect(() => {
  async function fetchData() {
  setLoading(true)
  const since = getDateRange(dateRange)
- const { data: v } = await supabase
- .from('visits').select('*, patients(*)')
- .eq('hospital_id', hospitalId)
- .gte('created_at', since)
- .order('created_at', { ascending: false })
- setVisits(v || [])
+ // visits still open from earlier days stay on the queue (a patient back from yesterday's lab)
+ const [{ data: v }, { data: open }] = await Promise.all([
+  supabase.from('visits').select('*, patients(*)')
+   .eq('hospital_id', hospitalId)
+   .gte('created_at', since)
+   .order('created_at', { ascending: false }),
+  supabase.from('visits').select('*, patients(*)')
+   .eq('hospital_id', hospitalId)
+   .in('status', OPEN_STAGES)
+   .gte('created_at', openSince())
+   .lt('created_at', since)
+   .order('created_at', { ascending: false }),
+ ])
+ setVisits(withOpenVisits(v || [], open || []))
  setLoading(false)
  }
 

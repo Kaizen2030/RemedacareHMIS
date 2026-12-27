@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { startedLabel } from '../../utils/openVisits'
 
 const AVATAR_COLORS = ['#E1F5EE', '#E3F0FB', '#EAF5EF', '#FFF3DC', '#FCEBEB', '#EAF3DE']
 
@@ -10,6 +11,8 @@ export default function ConsultationQueue({
   setFilterSpec = () => {},
   selected,
   onSelect = () => {},
+  patientHits = [],
+  onOpenPatient = () => {},
   loading,
   refresh = () => {},
   styles = {},
@@ -32,12 +35,20 @@ export default function ConsultationQueue({
     })
   }, [visits, search, filterSpec])
 
+  // patients found in the whole register who are not on the queue now
+  const others = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (q.length < 2) return []
+    const queued = new Set(visits.map(v => String(v.patient_id)))
+    return patientHits.filter(p => !queued.has(String(p.id)) && [p.full_name, p.patient_number, p.phone].some(x => String(x || '').toLowerCase().includes(q)))
+  }, [patientHits, visits, search])
+
   return (
     <div style={styles.leftPanel}>
       <div style={styles.panelHeader}>
         <div>
           <div style={styles.panelTitle}>Doctor Queue</div>
-          <div style={styles.panelSub}>{visits.length} patients waiting</div>
+          <div style={styles.panelSub}>{visits.filter(v => v.status !== 'Lab' && v.status !== 'Radiology').length} ready · {visits.filter(v => v.status === 'Lab' || v.status === 'Radiology').length} at lab or imaging</div>
         </div>
         <button style={styles.refreshBtn} onClick={refresh}>
           ↻
@@ -47,7 +58,8 @@ export default function ConsultationQueue({
       <div style={{ position: 'relative', marginBottom: '10px' }}>
         <input
           style={{ ...styles.input, paddingLeft: '30px', fontSize: '13px' }}
-          placeholder="Search patient..."
+          placeholder="Search any patient: name, number or phone"
+          aria-label="Search patients"
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
@@ -74,7 +86,7 @@ export default function ConsultationQueue({
       {filtered.length === 0 ? (
         <div style={styles.emptyQueue}>
           <div style={{ fontSize: '32px' }}></div>
-          <div style={{ marginTop: '8px', fontSize: '13px', color: '#999' }}>No patients in queue</div>
+          <div style={{ marginTop: '8px', fontSize: '13px', color: '#999' }}>{search.trim() ? 'No one on the queue matches' : 'No patients in queue'}</div>
         </div>
       ) : (
         filtered.map((visit, index) => {
@@ -127,10 +139,17 @@ export default function ConsultationQueue({
                       {visit.speciality}
                     </div>
                   )}
-                  {visit.lab_requested && (
+                  {(visit.status === 'Lab' || visit.status === 'Radiology') ? (
+                    <div style={{ fontSize: '10px', color: '#B54708', marginTop: '2px', fontWeight: 700 }}>
+                      {visit.status === 'Lab' ? 'At the lab · results pending' : 'At imaging · report pending'}
+                    </div>
+                  ) : visit.lab_requested && (
                     <div style={{ fontSize: '10px', color: '#0F6E56', marginTop: '2px', fontWeight: 700 }}>
                       🔬 Returning from Lab
                     </div>
+                  )}
+                  {startedLabel(visit) && (
+                    <div style={{ fontSize: '10px', color: '#475467', marginTop: '2px', fontWeight: 600 }}>{startedLabel(visit)}</div>
                   )}
                   {(visit.admission_fee || visit.admission_payment_method) && (
                     <div
@@ -158,6 +177,17 @@ export default function ConsultationQueue({
             </div>
           )
         })
+      )}
+      {others.length > 0 && (
+        <section aria-label="Other patients" style={{ marginTop: 14 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: '#475467', textTransform: 'uppercase', letterSpacing: '.03em', margin: '0 0 6px' }}>Other patients ({others.length})</div>
+          {others.map(p => (
+            <button key={p.id} type="button" onClick={() => onOpenPatient(p)} style={{ display: 'block', width: '100%', textAlign: 'left', background: '#fff', border: '1px solid #E4E7EC', borderRadius: 10, padding: '9px 12px', marginBottom: 6, cursor: 'pointer', font: 'inherit' }}>
+              <div style={{ fontWeight: 600, fontSize: 13, color: '#101828' }}>{p.full_name}</div>
+              <div style={{ fontSize: 11, color: '#667085', marginTop: 2 }}>{[p.patient_number, p.age && `${p.age}y`, p.gender].filter(Boolean).join(' · ')} · history</div>
+            </button>
+          ))}
+        </section>
       )}
     </div>
   )

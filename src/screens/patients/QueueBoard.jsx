@@ -18,7 +18,7 @@ export const waitMinutes = (v, now = Date.now()) => {
   const t = new Date(v.status_changed_at || v.updated_at || v.created_at).getTime()
   return Number.isFinite(t) ? Math.max(0, Math.round((now - t) / 60000)) : 0
 }
-const fmtWait = (m) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`)
+const fmtWait = (m) => (m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor((m % 1440) / 60)} h`)
 
 /** Short warnings that change what staff do: minor, pregnancy, allergies, chronic conditions. */
 export function rowWarnings(p = {}) {

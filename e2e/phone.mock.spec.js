@@ -107,9 +107,9 @@ test.describe('phone layout', () => {
     await expect(page.getByText('Select a patient')).toHaveCount(0)
     await page.getByText('Wanjiru Kamau').first().click()
     await expect(page.getByText('Doctor queue', { exact: false }).first()).toBeVisible()
-    await expect(page.getByText('1 patients waiting')).toHaveCount(0)
+    await expect(page.getByText('1 ready · 0 at lab or imaging')).toHaveCount(0)
     await page.getByRole('button', { name: '← Doctor queue' }).click()
-    await expect(page.getByText('1 patients waiting')).toBeVisible()
+    await expect(page.getByText('1 ready · 0 at lab or imaging')).toBeVisible()
   })
 
   test('filters fold behind one button; extra actions fold into More; long intros hidden', async ({ page }) => {

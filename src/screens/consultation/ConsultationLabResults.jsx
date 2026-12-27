@@ -1,3 +1,4 @@
+import LabReportCard from '../../components/LabReportCard'
 export default function ConsultationLabResults({
   labResults = [],
   allPatientLabs = [],
@@ -8,12 +9,14 @@ export default function ConsultationLabResults({
   selected,
   styles = {},
 }) {
-  function interpColor(interp) {
-    if (!interp) return null
-    const lower = interp.toLowerCase()
-    if (lower.includes('abnormal') || lower.includes('positive')) return { bg: '#FCEBEB', color: '#A32D2D' }
-    if (lower.includes('normal') || lower.includes('negative')) return { bg: '#E1F5EE', color: '#0F6E56' }
-    return { bg: '#FFF3DC', color: '#C07000' }
+
+  const earlier = allPatientLabs.filter(l => l.visit_id !== selected?.id)
+  const earlierDays = []
+  for (const lab of earlier) {
+    const day = lab.ordered_at ? new Date(lab.ordered_at).toLocaleDateString('en-KE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : 'Date not recorded'
+    const last = earlierDays[earlierDays.length - 1]
+    if (last && last[0] === day) last[1].push(lab)
+    else earlierDays.push([day, [lab]])
   }
 
   return (
@@ -115,59 +118,18 @@ export default function ConsultationLabResults({
             <div style={{ marginTop: '8px' }}>No lab tests ordered for this visit</div>
           </div>
         ) : (
-          labResults.map(lab => {
-            const sc = { Pending: { bg: '#FFF3DC', color: '#C07000' }, 'In Progress': { bg: '#E3F0FB', color: '#1a6fb5' }, Complete: { bg: '#E1F5EE', color: '#0F6E56' }, Critical: { bg: '#FCEBEB', color: '#A32D2D' } }[lab.status] || {}
-            const ic = interpColor(lab.interpretation)
-            return (
-              <div key={lab.id} style={{ background: '#f9fafb', borderRadius: 10, padding: 16, border: '1px solid #eee', marginBottom: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontWeight: 700, fontSize: 14, color: '#111' }}>{lab.test_type}</span>
-                  <span style={{ ...styles.pill, background: sc.bg, color: sc.color, fontSize: 11 }}>{lab.status}</span>
-                  {lab.category && <span style={{ ...styles.pill, background: '#f0f0f0', color: '#666', fontSize: 11 }}>{lab.category}</span>}
-                  {lab.priority !== 'Routine' && <span style={{ ...styles.pill, background: '#FFF3DC', color: '#C07000', fontSize: 11 }}>{lab.priority}</span>}
-                </div>
-                {lab.status === 'Complete' ? (
-                  <div>
-                    {lab.result_value && (
-                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 6 }}>
-                        <span style={{ fontSize: 20, fontWeight: 800, color: '#0F6E56' }}>{lab.result_value}</span>
-                        {lab.reference_range && <span style={{ fontSize: 12, color: '#888' }}>Ref: {lab.reference_range}</span>}
-                      </div>
-                    )}
-                    {lab.result_text && <div style={{ background: '#fff', borderRadius: 8, padding: '10px 12px', fontSize: 13, color: '#333', border: '1px solid #e8e8e8', marginBottom: 8, whiteSpace: 'pre-wrap' }}>{lab.result_text}</div>}
-                    {lab.interpretation && ic && <div style={{ ...styles.pill, ...ic, fontSize: 12, padding: '4px 10px', display: 'inline-block', marginBottom: 6 }}>{lab.interpretation}</div>}
-                    {lab.result_notes && <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>📝 {lab.result_notes}</div>}
-                    <div style={{ fontSize: 11, color: '#aaa', marginTop: 6 }}>
-                      {lab.performed_by && `By: ${lab.performed_by}`}
-                      {lab.resulted_at && ` • ${new Date(lab.resulted_at).toLocaleDateString('en-KE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}`}
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ fontSize: 13, color: '#aaa', fontStyle: 'italic' }}>
-                    {lab.status === 'In Progress' ? '⏳ Test in progress...' : '⏳ Awaiting processing'}
-                  </div>
-                )}
-              </div>
-            )
-          })
+          labResults.map(lab => <LabReportCard key={lab.id} lab={lab} />)
         )}
       </div>
 
-      {allPatientLabs.filter(l => l.visit_id !== selected?.id).length > 0 && (
+      {earlier.length > 0 && (
         <div>
-          <div style={styles.sectionLabel}>Previous Lab History — This Patient</div>
-          {allPatientLabs.filter(l => l.visit_id !== selected?.id).map(lab => (
-            <div key={lab.id} style={{ background: '#f9fafb', borderRadius: 8, padding: '10px 14px', border: '1px solid #eee', marginBottom: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 6 }}>
-                <div>
-                  <span style={{ fontWeight: 600, fontSize: 13, color: '#111' }}>{lab.test_type}</span>
-                  {lab.category && <span style={{ ...styles.pill, background: '#f0f0f0', color: '#666', fontSize: 10, marginLeft: 6 }}>{lab.category}</span>}
-                </div>
-                <span style={{ fontSize: 11, color: '#888' }}>{lab.ordered_at ? new Date(lab.ordered_at).toLocaleDateString('en-KE') : '—'}</span>
-              </div>
-              {lab.result_value && <div style={{ fontSize: 13, fontWeight: 700, color: '#0F6E56', marginTop: 4 }}>{lab.result_value}{lab.reference_range && <span style={{ fontSize: 11, color: '#888', fontWeight: 400, marginLeft: 8 }}>Ref: {lab.reference_range}</span>}</div>}
-              {lab.interpretation && <span style={{ ...styles.pill, ...(interpColor(lab.interpretation) || {}), fontSize: 11, marginTop: 4, display: 'inline-block' }}>{lab.interpretation}</span>}
-            </div>
+          <div style={styles.sectionLabel}>Earlier lab tests — this patient ({earlier.length})</div>
+          {earlierDays.map(([day, labs]) => (
+            <section key={day} aria-label={`Lab tests ${day}`} style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#344054', margin: '0 0 8px' }}>{day}</div>
+              {labs.map(lab => <LabReportCard key={lab.id} lab={lab} />)}
+            </section>
           ))}
         </div>
       )}
