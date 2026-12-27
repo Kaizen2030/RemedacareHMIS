@@ -2350,17 +2350,9 @@ export default function Pharmacy() {
       return
     }
 
-    if (paymentMethod === 'SHA' && !options.skipPpbCheck) {
-      const ppbRiskResults = getPpbRiskResults(selectedItems)
-      if (ppbRiskResults.length > 0) {
-        setPpbRiskModal({
-          form,
-          selectedItems,
-          results: ppbRiskResults,
-        })
-        return
-      }
-    }
+    // SHA / insurance: the patient is served now; cover is sorted on the SHA and insurance claim screens later.
+    // Drugs that may not be covered are only noted on the bill for the claims team, never a stop here.
+    const claimFlags = paymentMethod === 'SHA' && !options.skipPpbCheck ? getPpbRiskResults(selectedItems) : []
 
     const { problems, stockByInventoryId, batchPlans } = validateReleaseItems(selectedItems)
     if (problems.length > 0) {
@@ -2480,7 +2472,7 @@ export default function Pharmacy() {
       form.notes.trim(),
       splitSummary,
       ppbRiskSummary,
-      options.ppbChecked ? 'SHA cover confirmed by hand by the pharmacist (PPB catalogue not available here)' : null,
+      claimFlags.length > 0 ? `For SHA claim check: ${claimFlags.map(result => result.drug_name || result.generic_name || 'Drug').join(', ')} (PPB list not verified)` : null,
       reviewResetIds.length > 0 ? `${reviewResetIds.length} line(s) returned for pharmacist review after partial dispensing` : null,
       selectedItems.some(item => item.pendingQuantity > 0) ? `Partial dispense: ${selectedItems.filter(item => item.pendingQuantity > 0).map(item => `${item.rx.drug_name} pending ${item.pendingQuantity}`).join(', ')}` : null,
     ].filter(Boolean).join(' | ') || `Pharmacy receipt: ${receiptNumber}`

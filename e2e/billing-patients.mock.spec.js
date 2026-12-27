@@ -91,10 +91,10 @@ test('pharmacy: an SHA patient is billed to SHA and stays open after approving',
   await who.selectOption((await who.locator('option').allTextContents()).find((o) => o.includes('Daniel')))
   await page.locator('#release-code').fill('RELEASE')
   await page.getByRole('button', { name: /Release and bill SHA/ }).click()
-  // the PPB catalogue is not bundled: the pharmacist confirms cover and bills SHA instead of being forced to cash
-  await page.getByRole('button', { name: 'I checked: bill SHA' }).click()
+  // no SHA stop at the counter: served now, claims sorted on the SHA screen; the bill notes what to check
+  await expect(page.getByText('SHA Reimbursement Risk')).toHaveCount(0)
   await expect(page.getByText(/FEFO batches/)).toHaveCount(0)
   await expect.poll(() => db.tables.prescriptions.find((rx) => rx.id === 'rx9').status).toBe('Released')
   // the pharmacy bill goes to SHA, not to the cashier
-  await expect.poll(() => posted.some((inv) => inv.patient_id === 'p2' && inv.insurer === 'SHA' && /Insulin/.test(inv.services || ''))).toBe(true)
+  await expect.poll(() => posted.some((inv) => inv.patient_id === 'p2' && inv.insurer === 'SHA' && /Insulin/.test(inv.services || '') && /For SHA claim check: Insulin/.test(inv.notes || ''))).toBe(true)
 })
