@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupLabPatients, resultRows, usualRange } from './labPatients'
+import { groupLabPatients, labVerdict, resultRows, usualRange } from './labPatients'
 
 const t = (id, patient_id, more = {}) => ({ id, patient_id, patient_name: patient_id, status: 'Pending', priority: 'Routine', ordered_at: '2026-12-18T08:00:00Z', ...more })
 
@@ -28,5 +28,18 @@ describe('lab by patient', () => {
     expect(resultRows({ test_type: 'Urine Protein:Creatinine Ratio', status: 'Pending' })).toHaveLength(1)
     expect(usualRange('Urine Albumin:Creatinine Ratio (UACR)')).toContain('3 mg/mmol')
     expect(usualRange('Biopsy - Tissue')).toBe('')
+  })
+})
+
+describe('labVerdict', () => {
+  it('never counts an abnormal note as normal', () => {
+    expect(labVerdict({ test_type: 'HbA1c', status: 'Complete', result_value: '8.4%', interpretation: 'Abnormal - High' })).toBe('abnormal')
+    expect(labVerdict({ test_type: 'Malaria RDT', status: 'Complete', result_value: 'Negative', interpretation: 'Negative' })).toBe('normal')
+    expect(labVerdict({ test_type: 'HIV Rapid', status: 'Complete', result_value: 'Non-reactive', interpretation: 'Non-reactive' })).toBe('normal')
+  })
+  it('uses the measurements when the lab wrote no note', () => {
+    expect(labVerdict({ test_type: 'Urea & Electrolytes', status: 'Complete', result_json: { urea: 5.1, creatinine: 68, sodium: 139, potassium: 5.9 } })).toBe('abnormal')
+    expect(labVerdict({ test_type: 'Urea & Electrolytes', status: 'Complete', result_json: { urea: 5.1, creatinine: 68, sodium: 139, potassium: 4.2 } })).toBe('normal')
+    expect(labVerdict({ test_type: 'Lipid Profile', status: 'Complete', result_value: 'LDL 3.9' })).toBe('')
   })
 })

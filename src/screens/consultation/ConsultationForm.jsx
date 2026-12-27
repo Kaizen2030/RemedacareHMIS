@@ -2,7 +2,8 @@ import ConsultationPrescriptions from './ConsultationPrescriptions'
 import DiagnosisPicker from '../../components/DiagnosisPicker'
 import { ClerkingPaste, ClerkingSections } from '../../components/ClerkingNotes'
 import { addNoteToForm, fillBackground, lastBackground } from '../../utils/clerking'
-import { PatientBanner } from '../../ui'
+import { PatientBanner, useNarrow } from '../../ui'
+import { labVerdict } from '../../utils/labPatients'
 import SpecialtyAssessment from './SpecialtyAssessment'
 import GrowthPanel, { isUnderFive } from './GrowthPanel'
 import { OrderSetPicker, PatientContinuity } from './PatientContinuity'
@@ -50,6 +51,12 @@ export default function ConsultationForm({
   visitId = null,
   previousConsultations = [],
 }) {
+  const phone = useNarrow(720)
+  const pickDisposition = (disposition) => {
+    setForm({ ...form, disposition })
+    if (disposition.includes('Lab')) setShowLabOrders(true)
+    if (disposition.includes('Pharmacy') || disposition.includes('Admit')) setShowRx(true)
+  }
   const chronic = patient?.chronic_conditions
   const known = (Array.isArray(chronic) ? chronic : String(chronic || '').split(/[,;]/)).map((x) => String(x).trim()).filter(Boolean)
   const background = lastBackground(previousConsultations)
@@ -317,71 +324,48 @@ export default function ConsultationForm({
           <div style={{ fontWeight: 700, fontSize: 13, color: '#0F6E56', marginBottom: 10 }}>
             🔬 Lab Results Summary — decide next step:
           </div>
-          {completedLabsThisVisit.some(l => l.interpretation && (l.interpretation.toLowerCase().includes('abnormal') || l.interpretation.toLowerCase().includes('positive'))) && (
-            <div
-              style={{
-                background: '#FCEBEB',
-                border: '1px solid #F09595',
-                borderRadius: 8,
-                padding: '10px 12px',
-                marginBottom: 10,
-              }}
-            >
-              <div style={{ fontSize: 11, fontWeight: 700, color: '#A32D2D', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 6 }}>
-                Abnormal / Positive Results
-              </div>
-              {completedLabsThisVisit
-                .filter(l => l.interpretation && (l.interpretation.toLowerCase().includes('abnormal') || l.interpretation.toLowerCase().includes('positive')))
-                .map(l => (
-                  <div
-                    key={l.id}
-                    style={{ fontSize: 12, color: '#A32D2D', marginBottom: 4, display: 'flex', gap: 8, alignItems: 'baseline' }}
-                  >
+          {[
+            ['abnormal', 'Abnormal / positive', '#A32D2D', '#FCEBEB', '#F09595'],
+            ['normal', 'Normal / negative', '#0F6E56', '#E1F5EE', '#9FE1CB'],
+            ['', 'Not flagged by the lab — check', '#344054', '#F9FAFB', '#E4E7EC'],
+          ].map(([verdict, title, color, bg, border]) => {
+            const labs = completedLabsThisVisit.filter(l => labVerdict(l) === verdict)
+            if (!labs.length) return null
+            return (
+              <div key={title} aria-label={title} style={{ background: bg, border: `1px solid ${border}`, borderRadius: 8, padding: '8px 12px', marginBottom: 8 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>{title}</div>
+                {labs.map(l => (
+                  <div key={l.id} style={{ fontSize: 12, color, marginBottom: 2, display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 700 }}>{l.test_type}</span>
                     {l.result_value && <span style={{ fontWeight: 600 }}>{l.result_value}</span>}
-                    {l.reference_range && <span style={{ color: '#888', fontSize: 11 }}>Ref: {l.reference_range}</span>}
-                    <span style={{ fontSize: 11, fontStyle: 'italic' }}>{l.interpretation}</span>
+                    {l.reference_range && <span style={{ color: '#667085', fontSize: 11 }}>Ref: {l.reference_range}</span>}
+                    {l.interpretation && <span style={{ fontSize: 11, fontStyle: 'italic' }}>{l.interpretation}</span>}
                   </div>
                 ))}
-            </div>
-          )}
-          {completedLabsThisVisit.some(l => l.interpretation && (l.interpretation.toLowerCase().includes('normal') || l.interpretation.toLowerCase().includes('negative'))) && (
-            <div style={{ background: '#E1F5EE', border: '1px solid #9FE1CB', borderRadius: 8, padding: '8px 12px', marginBottom: 10 }}>
-              <div style={{ fontSize: 11, fontWeight: 700, color: '#0F6E56', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
-                Normal / Negative
               </div>
-              {completedLabsThisVisit
-                .filter(l => l.interpretation && (l.interpretation.toLowerCase().includes('normal') || l.interpretation.toLowerCase().includes('negative')))
-                .map(l => (
-                  <div key={l.id} style={{ fontSize: 12, color: '#0F6E56', marginBottom: 2 }}>
-                    <span style={{ fontWeight: 600 }}>{l.test_type}</span>
-                    {l.result_value && <span style={{ marginLeft: 8 }}>{l.result_value}</span>}
-                  </div>
-                ))}
-            </div>
-          )}
-          <div style={{ fontSize: 11, color: '#555', marginTop: 4 }}>Select your decision below ↓</div>
+            )
+          })}
         </div>
       )}
 
-      <div style={styles.dispositionGrid}>
-        {DISPOSITIONS.map(disposition => (
-          <div
-            key={disposition}
-            style={{ ...styles.dispOption, ...(form.disposition === disposition ? styles.dispOptionActive : {}) }}
-            onClick={() => {
-              setForm({ ...form, disposition })
-              if (disposition.includes('Lab')) setShowLabOrders(true)
-              if (disposition.includes('Pharmacy') || disposition.includes('Admit')) setShowRx(true)
-            }}
-          >
-            <span style={{ fontSize: '16px' }}>
-              {disposition.includes('Home') ? '🏠' : disposition.includes('Admit') ? '' : disposition.includes('Refer') ? '↗' : disposition.includes('Lab') ? '🔬' : disposition.includes('Pharmacy') ? '' : ''}
-            </span>
-            <span style={{ fontSize: '13px', fontWeight: '500' }}>{disposition}</span>
-          </div>
-        ))}
-      </div>
+      {phone ? (
+        <select id="consult-decision" aria-label="Decision" style={{ ...styles.input, marginBottom: 16 }} value={form.disposition || ''} onChange={e => pickDisposition(e.target.value)}>
+          <option value="">Choose decision…</option>
+          {DISPOSITIONS.map(d => <option key={d} value={d}>{d}</option>)}
+        </select>
+      ) : (
+        <div id="consult-decision" role="radiogroup" aria-label="Decision" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 16, scrollMarginTop: 80 }}>
+          {DISPOSITIONS.map(d => {
+            const on = form.disposition === d
+            return (
+              <button key={d} type="button" role="radio" aria-checked={on} onClick={() => pickDisposition(d)}
+                style={{ padding: '6px 12px', borderRadius: 8, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', border: `1px solid ${on ? '#0F6E56' : '#D0D5DD'}`, background: on ? '#0F6E56' : '#fff', color: on ? '#fff' : '#344054' }}>
+                {d}
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {form.disposition?.includes('Refer') && (
         <div style={{ background: '#EAF5EF', border: '1.5px solid #B4E5D0', borderRadius: 12, padding: '16px', marginBottom: 16 }}>

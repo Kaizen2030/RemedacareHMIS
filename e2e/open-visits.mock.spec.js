@@ -56,3 +56,27 @@ test('a doctor finds any patient by name and reads their history, even years bac
   await expect(page.locator('[data-lab-report="t9"]')).toContainText('8.1 %')
   if (process.env.SHOT) await page.screenshot({ path: 'test-results/open2.png' })
 })
+
+test('actions sit on the tab line; abnormal results are never listed as normal', async ({ page }) => {
+  const db = new MockSupabase()
+  const p = { id: 'p1', hospital_id: HOSPITAL_ID, full_name: 'Mary Wanjiru Kamau', age: 46, gender: 'Female', patient_number: 'RMC-2026-0001' }
+  db.seed('patients', [p])
+  db.seed('visits', [{ id: 'v1', hospital_id: HOSPITAL_ID, patient_id: 'p1', status: 'Doctor', visit_number: 'V-1', visit_type: 'OPD', created_at: new Date().toISOString(), patients: p }])
+  const lab = (id, test_type, more) => ({ id, hospital_id: HOSPITAL_ID, patient_id: 'p1', visit_id: 'v1', test_type, status: 'Complete', ordered_at: new Date().toISOString(), ...more })
+  db.seed('lab_tests', [
+    lab('a', 'HbA1c', { result_value: '8.4%', interpretation: 'Abnormal - High' }),
+    lab('b', 'Creatinine', { result_value: '72', interpretation: 'Normal' }),
+    lab('c', 'Lipid Profile', { result_value: 'LDL 3.9 mmol/L' }),
+  ])
+  await db.install(page)
+  await page.goto('/#/consultation')
+  await page.getByText('Mary Wanjiru Kamau').first().click()
+  await expect(page.getByLabel('Abnormal / positive')).toContainText('HbA1c')
+  await expect(page.getByLabel('Normal / negative')).toContainText('Creatinine')
+  await expect(page.getByLabel('Normal / negative')).not.toContainText('HbA1c')
+  await expect(page.getByLabel('Not flagged by the lab — check')).toContainText('Lipid Profile')
+  await page.getByRole('button', { name: /Vitals/ }).click()
+  await page.getByLabel('Actions: where to send the patient').selectOption('Send to Pharmacy')
+  await expect(page.getByRole('radio', { name: 'Send to Pharmacy' })).toHaveAttribute('aria-checked', 'true')
+  if (process.env.SHOT) await page.screenshot({ path: 'test-results/actions1.png' })
+})

@@ -94,3 +94,13 @@ export function resultRows(test) {
   const own = String(test.reference_range || '').trim()
   return [{ label: '', value: String(test.result_value || test.result_text || '').trim(), unit: '', range: own || usualRange(test.test_type), usual: !own, flag: flagFrom(test) }]
 }
+
+/** Whole-test verdict for summaries: 'abnormal' if any measurement or the lab's note is out of range, 'normal' only
+ *  when nothing is (an "Abnormal - High" note must never count as normal), '' when unknown. */
+export function labVerdict(test) {
+  const note = String(test.interpretation || '').toLowerCase()
+  const flags = resultRows(test).filter((r) => r.value).map((r) => r.flag)
+  if (test.status === 'Critical' || /\babnormal\b|\bpositive\b|\breactive\b|\bhigh\b|\blow\b|critical/.test(note.replace(/non-?reactive/g, '')) || flags.some((f) => f && f !== 'normal')) return 'abnormal'
+  if (/^(normal|negative|non-?reactive)\b|within normal/.test(note) || (flags.length > 0 && flags.every((f) => f === 'normal'))) return 'normal'
+  return ''
+}

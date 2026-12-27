@@ -1680,6 +1680,21 @@ async function handleSave() {
           )}
          </button>
         ))}
+        {!selected._viewOnly && (
+         <select aria-label="Actions: where to send the patient" value={form.disposition || ''}
+          onChange={e => {
+           const disposition = e.target.value
+           setForm(f => ({ ...f, disposition }))
+           if (disposition.includes('Lab')) setShowLabOrders(true)
+           if (disposition.includes('Pharmacy') || disposition.includes('Admit')) setShowRx(true)
+           setTab('consult')
+           setTimeout(() => document.getElementById('consult-decision')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80)
+          }}
+          style={{ marginLeft: 'auto', alignSelf: 'center', maxWidth: 220, padding: '5px 8px', borderRadius: 8, fontSize: 12.5, fontWeight: 600, cursor: 'pointer', border: `1px solid ${form.disposition ? '#0F6E56' : '#D0D5DD'}`, background: '#fff', color: form.disposition ? '#0F6E56' : '#344054' }}>
+          <option value="">Actions: send patient…</option>
+          {DISPOSITIONS.map(d => <option key={d} value={d}>{d}</option>)}
+         </select>
+        )}
        </div>
 
        <div style={s.consultBody}>
@@ -1882,7 +1897,7 @@ const s = {
  noSelection: { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#bbb' },
  patHeader: { padding: '16px 20px', borderBottom: '1px solid #f0f0f0', display: 'flex', alignItems: 'flex-start', gap: '12px', background: '#fafafa', borderRadius: '12px 12px 0 0' },
  closePatBtn: { background: 'none', border: 'none', fontSize: '18px', cursor: 'pointer', color: '#aaa', padding: '4px', flexShrink: 0 },
- tabRow: { display: 'flex', gap: '0', borderBottom: '2px solid #f0f0f0', padding: '0 20px' },
+ tabRow: { display: 'flex', flexWrap: 'wrap', rowGap: 6, gap: '0', borderBottom: '2px solid #f0f0f0', padding: '0 20px' },
  tabBtn: { padding: '12px 16px', border: 'none', background: 'none', cursor: 'pointer', fontSize: '13px', fontWeight: '500', color: '#888', borderBottom: '2px solid transparent', marginBottom: '-2px', display: 'flex', alignItems: 'center' },
  tabBtnActive: { color: '#0F6E56', fontWeight: '700', borderBottom: '2px solid #0F6E56' },
  consultBody: { padding: '20px', flex: 1, overflowY: 'auto' },
