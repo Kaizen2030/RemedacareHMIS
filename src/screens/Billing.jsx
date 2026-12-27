@@ -637,7 +637,7 @@ function waitedFor(createdAt) {
  *  One row per patient however many departments billed them (lab + pharmacy + ...); open the row to pay each bill.
  *  Ten patients a page with a search, so a busy day of hundreds stays usable. */
 const QUEUE_PAGE = 10
-function CashierQueue({ queue, canTake, onTake }) {
+function CashierQueue({ queue, canTake, onTake, lines }) {
   const [openKey, setOpenKey] = useState(null)
   const [page, setPage] = useState(0)
   const [find, setFind] = useState('')
@@ -658,6 +658,7 @@ function CashierQueue({ queue, canTake, onTake }) {
   }, [queue])
   const q = find.trim().toLowerCase()
   const shown = q ? patients.filter(p => p.name.toLowerCase().includes(q) || p.bills.some(b => String(b.invoice_no || '').toLowerCase().includes(q))) : patients
+  const isOpen = (p) => openKey === p.key || (q && shown.length <= 3)
   const pages = Math.max(1, Math.ceil(shown.length / QUEUE_PAGE))
   const cur = Math.min(page, pages - 1)
   const row = { display: 'grid', gridTemplateColumns: 'minmax(0,1.6fr) minmax(0,1fr) auto auto', gap: 12, alignItems: 'center', padding: '10px 16px', borderTop: `1px solid ${C.border}` }
@@ -670,38 +671,34 @@ function CashierQueue({ queue, canTake, onTake }) {
         <div style={{ fontWeight: 800, fontSize: 14 }}>
           Waiting to pay <span style={{ background: C.primary, color: '#fff', borderRadius: 99, padding: '1px 9px', marginLeft: 6, fontSize: 12 }}>{patients.length}</span>
         </div>
-        {patients.length > QUEUE_PAGE && (
-          <input value={find} onChange={e => { setFind(e.target.value); setPage(0) }} placeholder="Find patient or bill no" aria-label="Find in waiting to pay" style={{ ...css.input, width: 220, padding: '6px 10px', fontSize: 12, marginBottom: 0 }} />
+        {queue.length > 0 && (
+          <input value={find} onChange={e => { setFind(e.target.value); setPage(0) }} placeholder="Search patient name" aria-label="Find in waiting to pay" style={{ ...css.input, width: 220, padding: '6px 10px', fontSize: 12, marginBottom: 0 }} />
         )}
         <div style={{ fontSize: 12, color: C.sub }}>{queue.length ? `${formatKES(total)} to collect · updates live` : 'No one is waiting. Bills from lab, pharmacy and reception appear here.'}</div>
       </div>
       {shown.slice(cur * QUEUE_PAGE, cur * QUEUE_PAGE + QUEUE_PAGE).map(p => {
-        const many = p.bills.length > 1
-        const open = openKey === p.key
+        const open = isOpen(p)
         return (
           <div key={p.key} data-waiting={p.name}>
-            <div style={row}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
-                <div style={{ fontSize: 11, color: C.sub }}>
-                  {many ? `${p.bills.length} bills · ${[...p.from].join(', ')}` : `${p.bills[0].invoice_no} · from ${[...p.from][0]}${p.bills[0].status === 'Partial' ? ' · part-paid' : ''}`}
-                </div>
-              </div>
+            <div style={{ ...row, gridTemplateColumns: 'minmax(0,1.6fr) minmax(0,1fr) auto auto', cursor: 'pointer' }} onClick={() => setOpenKey(open ? null : p.key)}>
+              <button type="button" aria-expanded={Boolean(open)} style={{ border: 0, background: 'none', padding: 0, font: 'inherit', fontWeight: 700, fontSize: 13, color: C.text, textAlign: 'left', cursor: 'pointer', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{open ? '▾' : '▸'} {p.name}</button>
               <div style={{ fontSize: 11, color: C.sub }}>waiting {waitedFor(p.since)}</div>
               <div style={{ fontWeight: 800, fontSize: 14 }}>{formatKES(p.due)}</div>
-              {many
-                ? <button type="button" aria-expanded={open} style={{ ...css.btn, ...(open ? css.btnGhost : css.btnPri) }} onClick={() => setOpenKey(open ? null : p.key)}>{open ? 'Close' : `Take payment (${p.bills.length})`}</button>
-                : payBtn(p.bills[0])}
+              <span />
             </div>
-            {many && open && (
+            {open && (
               <div role="list" aria-label={`Bills for ${p.name}`} style={{ background: C.bg, padding: '4px 16px 10px 32px' }}>
                 {p.bills.map(inv => {
                   const src = inferInvoiceSource(inv)
+                  const items = lines ? lines(inv) : []
                   return (
-                    <div role="listitem" key={inv.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto auto', gap: 12, alignItems: 'center', padding: '7px 0', borderTop: `1px solid ${C.border}` }}>
-                      <div style={{ fontSize: 12, color: C.text }}>{inv.invoice_no} · from {QUEUE_SOURCE_LABEL[src] || src || 'Billing'}{inv.status === 'Partial' ? ' · part-paid' : ''} <span style={{ color: C.sub }}>· {waitedFor(inv.created_at)}</span></div>
+                    <div role="listitem" key={inv.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto auto', gap: 12, alignItems: 'center', padding: '8px 0', borderTop: `1px solid ${C.border}` }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: C.text }}>{QUEUE_SOURCE_LABEL[src] || src || 'Billing'}<span style={{ fontWeight: 400, color: C.sub }}> · {inv.invoice_no}{inv.status === 'Partial' ? ' · part-paid' : ''} · {waitedFor(inv.created_at)}</span></div>
+                        <div style={{ fontSize: 12, color: C.sub, overflowWrap: 'anywhere' }}>{items.length ? items.map(l => `${l.label}${l.qty > 1 ? ` × ${l.qty}` : ''}`).join(', ') : (inv.services || '')}</div>
+                      </div>
                       <div style={{ fontWeight: 700, fontSize: 13 }}>{formatKES(inv.balance_kes)}</div>
-                      {payBtn(inv, 'Pay')}
+                      {payBtn(inv, 'Take payment')}
                     </div>
                   )
                 })}
@@ -1282,7 +1279,7 @@ export default function Billing() {
           Available billing staff in HR: {availableBillingStaff.length > 0 ? availableBillingStaff.map(s => s.full_name).join(', ') : 'None currently active'}
         </div>
 
-        <CashierQueue queue={cashierQueue} canTake={canTakePayment} onTake={setPayInv} />
+        <CashierQueue queue={cashierQueue} canTake={canTakePayment} onTake={setPayInv} lines={buildGenericServiceLines} />
 
         <div style={{ ...css.statsRow, gridTemplateColumns: 'repeat(7,1fr)' }}>
           {[

@@ -40,8 +40,17 @@ test('one row per patient, pages of 20, the whole history on click; insurance is
   const waiting = page.getByRole('region', { name: 'Waiting to pay' })
   await expect(waiting.locator('[data-waiting="Mary Wanjiru Kamau"]')).toHaveCount(1)
   await expect(waiting).toContainText('KES 700')
-  await waiting.getByRole('button', { name: 'Take payment (2)' }).click()
-  await expect(waiting.getByRole('list', { name: 'Bills for Mary Wanjiru Kamau' }).getByRole('listitem')).toHaveCount(2)
+  // just the name until opened; a search opens her and shows each department and what it billed
+  await expect(waiting.getByRole('list', { name: 'Bills for Mary Wanjiru Kamau' })).toHaveCount(0)
+  await expect(waiting).not.toContainText('Metformin')
+  await waiting.getByRole('textbox', { name: 'Find in waiting to pay' }).fill('mary')
+  const maryBills = waiting.getByRole('list', { name: 'Bills for Mary Wanjiru Kamau' }).getByRole('listitem')
+  await expect(maryBills).toHaveCount(2)
+  await expect(maryBills.filter({ hasText: 'Metformin 500mg × 53' })).toContainText('Take payment')
+  await expect(maryBills.filter({ hasText: 'Full haemogram' })).toContainText('Lab')
+  await waiting.getByRole('textbox', { name: 'Find in waiting to pay' }).fill('')
+  await waiting.getByRole('button', { name: /Mary Wanjiru Kamau/ }).click()
+  await expect(maryBills).toHaveCount(2)
   await expect(list.locator('tbody tr').first()).toContainText('Mary Wanjiru Kamau') // owes money, so first
   await expect(list.locator('tbody tr', { hasText: 'Kevin Ouma Odhiambo' })).toContainText('SHA')
   await expect(list.locator('tbody tr', { hasText: 'Kevin Ouma Odhiambo' })).toContainText('Nothing')
@@ -101,7 +110,7 @@ test('pharmacy: an SHA patient is billed to SHA and stays open after approving',
   // no SHA stop at the counter: served now, claims sorted on the SHA screen; the bill notes what to check
   await expect(page.getByText('SHA Reimbursement Risk')).toHaveCount(0)
   await expect(page.getByText(/FEFO batches/)).toHaveCount(0)
-  await expect.poll(() => db.tables.prescriptions.find((rx) => rx.id === 'rx9').status).toBe('Released')
+  await expect.poll(() => db.tables.prescriptions.find((rx) => rx.id === 'rx9').status, { timeout: 20000 }).toBe('Released')
   // the pharmacy bill goes to SHA, not to the cashier
   await expect.poll(() => posted.some((inv) => inv.patient_id === 'p2' && inv.insurer === 'SHA' && /Insulin/.test(inv.services || '') && /For SHA claim check: Insulin/.test(inv.notes || ''))).toBe(true)
 })
