@@ -51,8 +51,13 @@ export default function HistoryLog({ title = 'History', table, dateField = 'crea
       // names, numbers and phones for rows that only carry patient_id
       const ids = [...new Set(list.map((r) => r.patient_id).filter(Boolean))].filter((id) => !people[id])
       if (ids.length) {
-        const { data: pats } = await supabase.from('patients').select('id, full_name, patient_no, patient_number, phone').in('id', ids.slice(0, 500))
-        if (live && pats) setPeople((prev) => ({ ...prev, ...Object.fromEntries(pats.map((p) => [p.id, p])) }))
+        // select('*'): hospitals name the number column differently (patient_no / patient_number); asking for a
+        // missing column fails the whole lookup and every row shows "Unknown patient"
+        for (let i = 0; i < ids.length && i < 1000; i += 100) {
+          const { data: pats } = await supabase.from('patients').select('*').in('id', ids.slice(i, i + 100))
+          if (!live) return
+          if (pats) setPeople((prev) => ({ ...prev, ...Object.fromEntries(pats.map((p) => [p.id, p])) }))
+        }
       }
     }, () => { if (live) setRows([]) })
     return () => { live = false }
