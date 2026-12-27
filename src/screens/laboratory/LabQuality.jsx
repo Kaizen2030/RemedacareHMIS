@@ -2,6 +2,7 @@
 // times against targets, patient result trends and the lab's rules (auto-validation switch, targets, analyte limits).
 // Data: lab_tests + lab_analyte_rules / lab_quality_settings / lab_tat() (20261216000000_lab_quality.sql).
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { labTatLocal } from '../../utils/labTat'
 import supabase from '../../supabase'
 import PatientSearch from '../../components/PatientSearch'
 import { LAB_TEST_CATEGORIES } from '../../utils/labCatalog'
@@ -81,7 +82,12 @@ function ReviewQueue({ hospitalId }) {
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('lab_tests').select('id, test_type, patient_name, result_text, result_json, result_template_key, delta_flags, critical_flags, resulted_at, results_ready_at')
       .eq('hospital_id', hospitalId).eq('validation_status', 'needs_review').order('resulted_at', { ascending: true }).limit(200)
-    if (error) setErr(friendly(error)); else { setErr(''); setRows(data || []) }
+    if (!error) { setErr(''); setRows(data || []); return }
+    // review columns not installed: results that are ready and not yet reviewed
+    const { data: all, error: e2 } = await supabase.from('lab_tests').select('*').eq('hospital_id', hospitalId).order('ordered_at', { ascending: false }).limit(500)
+    if (e2) { setErr(friendly(e2)); return }
+    setErr('')
+    setRows((all || []).filter((r) => (r.results_ready_at || r.resulted_at) && !r.reviewed_at).slice(0, 200))
   }, [hospitalId])
   useEffect(() => { void load() }, [load])
   async function validate(r) {
@@ -116,7 +122,21 @@ function Tat({ hospitalId }) {
   const [range, setRange] = useState({ from: new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10), to: new Date().toISOString().slice(0, 10) })
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
-  useEffect(() => { void supabase.rpc('lab_tat', { p_hospital: hospitalId, p_from: range.from, p_to: range.to }).then(({ data, error }) => { if (error) setErr(friendly(error)); else { setErr(''); setD(data) } }) }, [hospitalId, range])
+  useEffect(() => {
+    let live = true
+    void supabase.rpc('lab_tat', { p_hospital: hospitalId, p_from: range.from, p_to: range.to }).then(async ({ data, error }) => {
+      if (!live) return
+      if (!error) { setErr(''); setD(data); return }
+      // the database report is not installed: work the same figures out here from the lab tests
+      const { data: tests, error: e2 } = await supabase.from('lab_tests').select('*').eq('hospital_id', hospitalId)
+        .gte('created_at', new Date(`${range.from}T00:00:00`).toISOString()).order('created_at', { ascending: false }).limit(5000)
+      if (!live) return
+      if (e2) { setErr(friendly(e2)); return }
+      setErr('')
+      setD(labTatLocal(tests || [], { from: range.from, to: range.to }))
+    })
+    return () => { live = false }
+  }, [hospitalId, range])
   const tile = (l, v, warn) => <div style={{ border: `1px solid ${warn ? C.danger : C.border}`, borderRadius: 10, padding: 12, background: '#fff' }}><div style={s.sub}>{l}</div><div style={{ fontSize: 20, fontWeight: 800, color: warn ? C.danger : undefined }}>{v ?? '—'}</div></div>
   return (
     <div>
@@ -208,7 +228,8 @@ function Rules({ hospitalId }) {
       supabase.from('lab_quality_settings').select('*').eq('hospital_id', hospitalId),
       supabase.from('lab_analyte_rules').select('*').eq('hospital_id', hospitalId),
     ])
-    if (st.error) { setErr(friendly(st.error)); return }
+    // settings not installed: the built-in rules and targets apply (saving explains how to install)
+    if (st.error) { setOwn([]); return }
     if (st.data?.[0]) setSettings(st.data[0])
     setOwn(r.data || [])
   }, [hospitalId])

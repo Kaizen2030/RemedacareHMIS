@@ -2889,7 +2889,7 @@ export default function Pharmacy() {
         </div>
         {view === 'history' ? (
           <HistoryLog title="Pharmacy history" label="pharmacy-history" table="prescriptions" columns={[
-            { label: 'Drug', value: rx => `${rx.drug_name || '—'}${rx.quantity ? ` × ${rx.quantity}` : ''}` },
+            { label: 'Drug', many: 'drugs', value: rx => `${rx.drug_name || '—'}${rx.quantity ? ` × ${rx.quantity}` : ''}` },
             { label: 'Doctor', value: rx => drName(rx.prescribed_by) || '—' },
             { label: 'Status', value: rx => getRxStatus(rx) },
             { label: 'Pharmacist', value: rx => rx.dispensed_by || rx.approved_by || '—' },

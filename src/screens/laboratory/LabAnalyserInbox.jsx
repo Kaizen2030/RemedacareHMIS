@@ -50,6 +50,7 @@ export default function LabAnalyserInbox({ hospitalId }) {
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [notSetUp, setNotSetUp] = useState(false)
   const [message, setMessage] = useState('')
 
   const instrumentById = useMemo(() => new Map(instruments.map((item) => [item.id, item])), [instruments])
@@ -67,7 +68,10 @@ export default function LabAnalyserInbox({ hospitalId }) {
         supabase.rpc('lab_instrument_can_manage', { p_hospital: hospitalId }),
       ])
       const failure = instrumentResponse.error || resultResponse.error || orderResponse.error || permissionResponse.error
+      // no analyser link on this database yet: nothing is wrong, the lab enters results by hand as usual
+      if (failure && /does not exist|schema cache|Could not find/i.test(failure.message || '')) { setNotSetUp(true); setInstruments([]); setResults([]); return }
       if (failure) { setError(friendly(failure)); return }
+      setNotSetUp(false)
       setInstruments(instrumentResponse.data || [])
       setResults(resultResponse.data || [])
       setOrders(orderResponse.data || [])
@@ -178,6 +182,7 @@ export default function LabAnalyserInbox({ hospitalId }) {
         <button type="button" style={{ ...s.btn, ...s.ghost }} onClick={() => void load()} disabled={loading}>Refresh inbox</button>
       </div>
 
+      {notSetUp && <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 8, background: '#F9FAFB', border: '1px solid #EAECF0', fontSize: 12.5, color: '#475467' }}>No analyser is connected yet. Lab results are entered by hand as usual; machine results will appear here once an analyser is linked.</div>}
       {error && <div role="alert" style={{ ...s.err, marginTop: 10 }}>{error}</div>}
       {message && <div role="status" style={{ ...s.ok, marginTop: 10 }}>{message}</div>}
 

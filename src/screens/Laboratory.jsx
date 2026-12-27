@@ -40,6 +40,7 @@ import { notifyError, notifySuccess, notifyWarning } from '../notifications'
 import { priceForPayer } from '../utils/hospitalConfig'
 import { insurerFor, visitPayer } from '../utils/payer'
 import { isInpatientVisit, runningBillSummary } from '../utils/visitClose'
+import HistoryLog from '../components/HistoryLog'
 
 // ── Microbiology C&S tests that need antibiogram PDF upload instead of simple result entry ──
 function isCultureSensitivityTest(testType, category) {
@@ -296,9 +297,12 @@ export default function Laboratory() {
   const [filterPriority, setFilterPriority] = useState('All')
   const [filterCategory, setFilterCategory] = useState('All')
   const [filterSource, setFilterSource] = useState('All')
-  const today = new Date().toISOString().split('T')[0]
+  // local (Nairobi) dates, not UTC: before 03:00 toISOString() is still yesterday
+  const localDay = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  const today = localDay(Date.now())
   const [nowTick, setNowTick] = useState(Date.now())
-  const [dateFrom, setDateFrom] = useState(today)
+  // last 30 days by default, so tests from earlier days (e.g. yesterday's sample) are never hidden
+  const [dateFrom, setDateFrom] = useState(() => localDay(Date.now() - 29 * 86400000))
   const [dateTo, setDateTo] = useState(today)
   const [scannerValue, setScannerValue] = useState('')
 
@@ -453,8 +457,8 @@ export default function Laboratory() {
     const { data, error } = await fetchAllRows(() => supabase.from('lab_tests')
       .select('*')
       .eq('hospital_id', hospitalId)
-      .gte('ordered_at', `${dateFrom || today}T00:00:00`)
-      .lte('ordered_at', `${dateTo || today}T23:59:59`)
+      .gte('ordered_at', new Date(`${dateFrom || today}T00:00:00`).toISOString())
+      .lte('ordered_at', new Date(`${dateTo || today}T23:59:59.999`).toISOString())
       .order('ordered_at', { ascending: false })
       .order('id'))
     if (turn !== lastFetch.current.tests) return // the dates changed while this was loading
@@ -478,8 +482,8 @@ export default function Laboratory() {
     const load = columns => fetchAllRows(() => supabase.from('invoices')
       .select(columns)
       .eq('hospital_id', hospitalId)
-      .gte('created_at', `${dateFrom || today}T00:00:00`)
-      .lte('created_at', `${dateTo || today}T23:59:59`)
+      .gte('created_at', new Date(`${dateFrom || today}T00:00:00`).toISOString())
+      .lte('created_at', new Date(`${dateTo || today}T23:59:59.999`).toISOString())
       .order('created_at', { ascending: false })
       .order('id'))
     const { data, error } = await executeWithFallback(() => load(`${base}, insurer`), () => load(base))
@@ -1626,6 +1630,9 @@ export default function Laboratory() {
           <button role="tab" aria-selected={activeTab === 'analyzers'} style={{ ...s.btn, background: activeTab === 'analyzers' ? '#7B5EA7' : '#fff', color: activeTab === 'analyzers' ? '#fff' : '#7B5EA7', border: '1px solid #7B5EA7' }} onClick={() => setActiveTab('analyzers')}>
             Analyzer inbox
           </button>
+          <button role="tab" aria-selected={activeTab === 'history'} style={{ ...s.btn, background: activeTab === 'history' ? '#344054' : '#fff', color: activeTab === 'history' ? '#fff' : '#344054', border: '1px solid #344054' }} onClick={() => setActiveTab('history')}>
+            History
+          </button>
           </div>
           {activeTab === 'referrals' ? (
             <button style={{ ...s.btn, background: '#B45309' }} onClick={openReferralModal}>+ New Referral</button>
@@ -1650,6 +1657,15 @@ export default function Laboratory() {
 
       {activeTab === 'dashboard' && <LabQuality hospitalId={hospitalId} />}
       {activeTab === 'analyzers' && <LabAnalyserInbox hospitalId={hospitalId} />}
+      {activeTab === 'history' && (
+        <HistoryLog title="Lab history" label="lab-history" table="lab_tests" dateField="ordered_at" columns={[
+          { label: 'Test', many: 'tests', value: t => t.test_type || '—' },
+          { label: 'Category', value: t => t.category || '—' },
+          { label: 'Ordered by', value: t => t.ordered_by || t.requested_by || t.doctor_name || '—' },
+          { label: 'Status', value: t => t.status || '—' },
+          { label: 'Done by', value: t => t.assigned_to || t.verified_by || '—' },
+        ]} />
+      )}
       {activeTab === 'dashboard' && (
         <div style={{ display: 'grid', gap: 16 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 14 }}>

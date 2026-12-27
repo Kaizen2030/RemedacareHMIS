@@ -29,7 +29,8 @@ export function inRange(value, from, to) {
  */
 export default function HistoryLog({ title = 'History', table, dateField = 'created_at', select = '*', match = null, columns = [], label = 'history' }) {
   const { hospitalId } = useHospital()
-  const [from, setFrom] = useState(shift(0))
+  // last 30 days by default: earlier visits show straight away; Today / 7 days / any range one click away
+  const [from, setFrom] = useState(shift(29))
   const [to, setTo] = useState(shift(0))
   const [q, setQ] = useState('')
   const [page, setPage] = useState(0)
@@ -70,22 +71,42 @@ export default function HistoryLog({ title = 'History', table, dateField = 'crea
       return [w.name, w.no, w.phone, ...columns.map((c) => text(c, r))].join(' ').toLowerCase().includes(s)
     })
   }, [rows, q, people]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setPage(0) }, [q, from, to])
-  const pages = Math.max(1, Math.ceil(shown.length / PAGE))
+  // one row per patient per visit (or per day): 7 drugs or 5 tests are one line; click it to see them all
+  const groups = useMemo(() => {
+    const map = new Map()
+    for (const r of shown) {
+      const w = who(r)
+      const key = `${r.patient_id || w.name}|${r.visit_id || day(r[dateField] || 0)}`
+      if (!map.has(key)) map.set(key, { key, w, rows: [], at: r[dateField] })
+      const g = map.get(key)
+      g.rows.push(r)
+      if (new Date(r[dateField]) > new Date(g.at)) g.at = r[dateField]
+    }
+    return [...map.values()].sort((a, b) => new Date(b.at) - new Date(a.at))
+  }, [shown, people]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [openKey, setOpenKey] = useState(null)
+  useEffect(() => { setPage(0); setOpenKey(null) }, [q, from, to])
+  const pages = Math.max(1, Math.ceil(groups.length / PAGE))
   const cur = Math.min(page, pages - 1)
   const quick = [['Today', 0, 0], ['7 days', 6, 0], ['30 days', 29, 0]]
+  const [first, ...rest] = columns
+  const brief = (vals, max = 2) => {
+    const u = [...new Set(vals.filter((v) => v && v !== '—'))]
+    return u.length ? `${u.slice(0, max).join(', ')}${u.length > max ? ` +${u.length - max} more` : ''}` : '—'
+  }
 
   const exportCsv = () => {
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
     const head = ['Date', 'Patient', 'Patient no', 'Phone', ...columns.map((c) => c.label)]
-    const body = shown.map((r) => { const w = who(r); return [when(r[dateField]), w.name, w.no, w.phone, ...columns.map((c) => text(c, r))] })
-    const blob = new Blob([[head, ...body].map((line) => line.map(esc).join(',')).join('\n')], { type: 'text/csv' })
+    const lines = shown.map((r) => { const w = who(r); return [when(r[dateField]), w.name, w.no, w.phone, ...columns.map((c) => text(c, r))] })
+    const blob = new Blob([[head, ...lines].map((line) => line.map(esc).join(',')).join('\n')], { type: 'text/csv' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
     a.download = `${label}-${from || 'start'}-to-${to || 'today'}.csv`
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
+  const span = 2 + columns.length
 
   return (
     <section aria-label={title} style={{ background: '#fff', border: '1px solid #EAECF0', borderRadius: 12, overflow: 'hidden' }}>
@@ -104,23 +125,45 @@ export default function HistoryLog({ title = 'History', table, dateField = 'crea
         <table aria-label={`${title} list`} style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
           <thead><tr><th style={th}>Date</th><th style={th}>Patient</th>{columns.map((c) => <th key={c.label} style={th}>{c.label}</th>)}</tr></thead>
           <tbody>
-            {rows === null && <tr><td style={td} colSpan={columns.length + 2}>Loading…</td></tr>}
-            {rows !== null && shown.length === 0 && <tr><td style={{ ...td, color: '#667085' }} colSpan={columns.length + 2}>No patients for these dates{q ? ' and search' : ''}.</td></tr>}
-            {shown.slice(cur * PAGE, cur * PAGE + PAGE).map((r, i) => {
-              const w = who(r)
-              return (
-                <tr key={r.id || i}>
-                  <td style={{ ...td, whiteSpace: 'nowrap', fontSize: 12, color: '#475467' }}>{when(r[dateField])}</td>
-                  <td style={td}><div style={{ fontWeight: 700, color: '#101828' }}>{w.name}</div><div style={{ fontSize: 11.5, color: '#667085' }}>{[w.no, w.phone].filter(Boolean).join(' · ')}</div></td>
-                  {columns.map((c) => <td key={c.label} style={td}>{c.value(r) ?? '—'}</td>)}
-                </tr>
-              )
+            {rows === null && <tr><td style={td} colSpan={span}>Loading…</td></tr>}
+            {rows !== null && groups.length === 0 && <tr><td style={{ ...td, color: '#667085' }} colSpan={span}>No patients for these dates{q ? ' and search' : ''}.</td></tr>}
+            {groups.slice(cur * PAGE, cur * PAGE + PAGE).map((g) => {
+              const open = openKey === g.key
+              const many = g.rows.length > 1
+              return [
+                <tr key={g.key} data-patient={g.w.name} onClick={() => setOpenKey(open ? null : g.key)} style={{ cursor: 'pointer', background: open ? '#F0F7F4' : '#fff' }}>
+                  <td style={{ ...td, whiteSpace: 'nowrap', fontSize: 12, color: '#475467' }}>{when(g.at)}</td>
+                  <td style={td}>
+                    <button type="button" aria-expanded={open} style={{ border: 0, background: 'none', padding: 0, font: 'inherit', fontWeight: 700, color: '#101828', cursor: 'pointer', textAlign: 'left' }}>{open ? '▾' : '▸'} {g.w.name}</button>
+                    <div style={{ fontSize: 11.5, color: '#667085' }}>{[g.w.no, g.w.phone].filter(Boolean).join(' · ')}</div>
+                  </td>
+                  {first && <td style={td}>{many ? <><b>{g.rows.length} {first.many || 'items'}</b><div style={{ fontSize: 12, color: '#667085' }}>{brief(g.rows.map((r) => text(first, r)))}</div></> : (first.value(g.rows[0]) ?? '—')}</td>}
+                  {rest.map((c) => <td key={c.label} style={td}>{many ? brief(g.rows.map((r) => text(c, r))) : (c.value(g.rows[0]) ?? '—')}</td>)}
+                </tr>,
+                open && (
+                  <tr key={`${g.key}-items`}>
+                    <td colSpan={span} style={{ padding: '4px 14px 12px 40px', background: '#F9FAFB', borderTop: '1px solid #EAECF0' }}>
+                      <table aria-label={`${g.w.name} details`} style={{ width: '100%', borderCollapse: 'collapse', background: '#fff', border: '1px solid #EAECF0', borderRadius: 8 }}>
+                        <thead><tr><th style={th}>Time</th>{columns.map((c) => <th key={c.label} style={th}>{c.label}</th>)}</tr></thead>
+                        <tbody>
+                          {g.rows.map((r, i) => (
+                            <tr key={r.id || i}>
+                              <td style={{ ...td, whiteSpace: 'nowrap', fontSize: 12, color: '#475467' }}>{when(r[dateField])}</td>
+                              {columns.map((c) => <td key={c.label} style={td}>{c.value(r) ?? '—'}</td>)}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                ),
+              ]
             })}
           </tbody>
         </table>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 14px', borderTop: '1px solid #EAECF0', fontSize: 12, color: '#667085' }}>
-        <span>{shown.length ? `${cur * PAGE + 1}–${Math.min(shown.length, (cur + 1) * PAGE)} of ${shown.length}` : '0'} · {new Set(shown.map((r) => r.patient_id || who(r).name)).size} patient(s)</span>
+        <span>{groups.length ? `${cur * PAGE + 1}–${Math.min(groups.length, (cur + 1) * PAGE)} of ${groups.length}` : '0'} · {new Set(groups.map((g) => g.key.split('|')[0])).size} patient(s) · {shown.length} item(s)</span>
         <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <span>Page {cur + 1} of {pages}</span>
           <button type="button" style={chip(false)} disabled={cur === 0} onClick={() => setPage(cur - 1)}>Previous</button>
