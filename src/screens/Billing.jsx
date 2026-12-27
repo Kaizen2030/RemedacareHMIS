@@ -11,6 +11,7 @@ import PaymentModal from '../components/PaymentModal'
 import PaymentsCashUp from '../components/PaymentsCashUp'
 import { isSelfPayMethod } from '../utils/payments/invoices'
 import { closeVisitIfDone, isRunningBill } from '../utils/visitClose'
+import { inRange } from '../components/HistoryLog'
 import { notifyError, notifyFromLegacyAlert, notifyWarning } from '../notifications'
 import BillingByPatient from './billing/BillingByPatient'
 import { billPayer } from '../utils/billingPatients'
@@ -736,6 +737,9 @@ export default function Billing() {
   const [statusF, setStatusF] = useState('all')
   const [paymentF, setPaymentF] = useState('all')
   const [dateF, setDateF] = useState('month')
+  // any date range, for audit ('custom')
+  const [rangeFrom, setRangeFrom] = useState('')
+  const [rangeTo, setRangeTo] = useState('')
   const [focusContext, setFocusContext] = useState(null)
   const [showModal, setShowModal] = useState(false)
   const [editInv, setEditInv] = useState(null)
@@ -785,7 +789,7 @@ export default function Billing() {
   useEffect(() => {
     if (!hospitalId) return
     loadData()
-  }, [hospitalId, dateF])
+  }, [hospitalId, dateF, rangeFrom, rangeTo])
 
   useEffect(() => {
     if (navigationState?.screen !== 'billing') return
@@ -822,7 +826,10 @@ export default function Billing() {
           .eq('hospital_id', hospitalId)
           .order('created_at', { ascending: false })
 
-        if (dateF !== 'all') {
+        if (dateF === 'custom') {
+          if (rangeFrom) query.gte('created_at', new Date(`${rangeFrom}T00:00:00`).toISOString())
+          if (rangeTo) query.lte('created_at', new Date(`${rangeTo}T23:59:59.999`).toISOString())
+        } else if (dateF !== 'all') {
           const now = new Date()
           const rangeStart = new Date(now)
           rangeStart.setHours(0, 0, 0, 0)
@@ -937,6 +944,7 @@ export default function Billing() {
     const now = new Date()
     const matchDate =
       dateF === 'all' ||
+      (dateF === 'custom' && inRange(inv.created_at, rangeFrom, rangeTo)) ||
       (dateF === 'today' && created.toDateString() === now.toDateString()) ||
       (dateF === 'week' && (now - created) < 7 * 86400000) ||
       (dateF === 'month' && created.getMonth() === now.getMonth() && created.getFullYear() === now.getFullYear())
@@ -1423,10 +1431,12 @@ export default function Billing() {
             <input style={css.searchInput} placeholder="Search patient, invoice no, visit, services..." value={search} onChange={e => setSearch(e.target.value)} />
           </div>
           {['today', 'week', 'month', 'all'].map(f => (
-            <button key={f} style={{ ...css.btn, ...(dateF === f ? css.btnPri : css.btnGhost), padding: '7px 14px' }} onClick={() => setDateF(f)}>
+            <button key={f} style={{ ...css.btn, ...(dateF === f ? css.btnPri : css.btnGhost), padding: '7px 14px' }} onClick={() => { setDateF(f); setRangeFrom(''); setRangeTo('') }}>
               {f === 'all' ? 'All Time' : f === 'today' ? 'Today' : f === 'week' ? 'This Week' : 'This Month'}
             </button>
           ))}
+          <input type="date" aria-label="Bills from" value={rangeFrom} onChange={e => { setRangeFrom(e.target.value); setDateF('custom') }} style={{ ...css.input, width: 'auto', marginBottom: 0, padding: '6px 8px' }} />
+          <input type="date" aria-label="Bills to" value={rangeTo} onChange={e => { setRangeTo(e.target.value); setDateF('custom') }} style={{ ...css.input, width: 'auto', marginBottom: 0, padding: '6px 8px' }} />
         </div>
 
         <div style={{ display: 'flex', gap: '10px', marginBottom: '16px', flexWrap: 'wrap' }}>

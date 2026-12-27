@@ -18,6 +18,7 @@ import { priceForPayer } from '../utils/hospitalConfig'
 import { insurerFor, visitPayer } from '../utils/payer'
 import { isSelfPayMethod } from '../utils/payments/invoices'
 import { finalizeRunningBill, isRunningBill, patientOwes } from '../utils/visitClose'
+import HistoryLog from '../components/HistoryLog'
 
 const WARD_TYPES = ['General', 'ICU', 'Maternity', 'Paediatrics', 'Surgical', 'Cardiac', 'Orthopaedic', 'Oncology', 'Emergency', 'Psychiatric', 'Private', 'Radiology', 'Dental', 'Cardiology', 'Eye', 'Mental Health', 'Physiotherapy', 'Nutrition', 'Community Health']
 const WARD_ICONS = { ICU: 'ICU', Maternity: 'MAT', General: 'GEN', Paediatrics: 'PEDS', Surgical: 'SURG', Cardiac: 'CARD', Orthopaedic: 'ORTHO', Oncology: 'ONC', Emergency: 'ER', Psychiatric: 'MH', Private: 'PVT', Radiology: 'RAD', Dental: 'DENT', Cardiology: 'CARD', Eye: 'EYE', 'Mental Health': 'MH', Physiotherapy: 'PT', Nutrition: 'NUT', 'Community Health': 'CH' }
@@ -34,7 +35,7 @@ const ADMISSION_TYPES = ['Elective', 'Emergency', 'Transfer from another facilit
 const RESUSCITATION_OPTIONS = ['Full', 'DNR']
 const ROUND_CONDITIONS = ['Improving', 'Stable', 'Deteriorating']
 const BED_REQUEST_PRIORITIES = ['Routine', 'Urgent', 'Emergency']
-const OVERVIEW_TABS = ['operations', 'analytics']
+const OVERVIEW_TABS = ['operations', 'analytics', 'history']
 
 function formatKES(value) {
  return `KES ${Number(value || 0).toLocaleString()}`
@@ -1322,7 +1323,7 @@ async function setBedStatus(bed, status) {
   <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
    {OVERVIEW_TABS.map(tabKey => (
     <button key={tabKey} style={{ ...s.chip, ...(overviewTab === tabKey ? s.chipActive : {}) }} onClick={() => setOverviewTab(tabKey)}>
-     {tabKey === 'operations' ? 'Operations View' : 'Ward Analytics'}
+     {tabKey === 'operations' ? 'Operations View' : tabKey === 'history' ? 'History' : 'Ward Analytics'}
     </button>
    ))}
   </div>
@@ -1406,6 +1407,16 @@ async function setBedStatus(bed, status) {
      </div>
     </div>
    </>
+  )}
+
+  {overviewTab === 'history' && (
+   <HistoryLog title="Admissions and discharges" label="ward-history" table="admissions" dateField="admission_date" columns={[
+    { label: 'Ward / bed', value: a => [a.ward, a.bed_no].filter(Boolean).join(' · ') || '—' },
+    { label: 'Doctor', value: a => a.admitting_doctor || '—' },
+    { label: 'Status', value: a => a.status || '—' },
+    { label: 'Discharged', value: a => (a.discharge_date ? new Date(a.discharge_date).toLocaleString('en-KE', { day: 'numeric', month: 'short', year: 'numeric' }) : '—') },
+    { label: 'Notes', value: a => a.discharge_override_reason ? `Override: ${a.discharge_override_reason}` : (a.discharge_bill_settled ? 'Bill settled' : '—') },
+   ]} />
   )}
 
   {overviewTab === 'analytics' && (

@@ -226,7 +226,10 @@ test.describe('phone layout', () => {
     expect(db.tables.prescriptions.find(rx => rx.id === 'rx1').instructions).toContain('was 1 cap TDS 5 days qty 15')
     await expect(page.getByText(/Substitute for Amoxicillin 500mg · Out of stock: Dr Mutua confirmed.* · by Peter Kiprop/)).toBeVisible()
     // Ward medicines and the full prescription list open in the same screen.
-    await page.getByRole('button', { name: 'Wards & all prescriptions' }).click()
+    // three views (Dispense, Wards, History): on a phone they are a dropdown, not buttons
+    const views = page.getByRole('combobox', { name: 'Pharmacy view' })
+    if (await views.count()) await views.selectOption({ label: 'Wards & all prescriptions' })
+    else await page.getByRole('button', { name: 'Wards & all prescriptions' }).click()
     await expect(page.getByText(/All Prescriptions/).first()).toBeVisible()
   })
 

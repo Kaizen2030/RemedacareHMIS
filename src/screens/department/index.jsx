@@ -41,8 +41,9 @@ import RecordsDesk from '../support/RecordsDesk'
 import VisitorPasses from '../support/VisitorPasses'
 import { SUPPORT_DEPARTMENTS } from '../support/supportConfig'
 import { canonicalDepartmentName } from '../../utils/departmentNames'
-import { insurerFor, visitPayer } from '../../utils/payer'
+import { drName, insurerFor, visitPayer } from '../../utils/payer'
 import PayModePicker from '../../components/PayModePicker'
+import HistoryLog from '../../components/HistoryLog'
 
 // ─────────────────────────────────────────────────────────────
 // DEPARTMENTS NOW STORED IN DATABASE
@@ -2098,6 +2099,7 @@ export default function DepartmentDetail({ department, onBack }) {
     { id: 'staff', label: 'Staff', count: staff.length },
     { id: 'services', label: 'Services', count: counts.services },
     { id: 'protocols', label: 'Protocols', count: counts.protocols, alert: counts.protocols > 0 },
+    { id: 'history', label: 'History' },
     { id: 'report', label: 'Report' },
   ] : [
     { id: 'overview', label: 'Overview' },
@@ -2362,6 +2364,21 @@ export default function DepartmentDetail({ department, onBack }) {
             </div>
             <div role="tabpanel" id="dept-panel-services" aria-labelledby="dept-tab-services" hidden={activeTab !== 'services'}>
                 <DepartmentServices hospitalId={hospitalId} department={normalizedDepartment} isAdmin={resolveRole(userRole) === 'Admin'} navigate={navigate} css={css} SectionCard={SectionCard} EmptyState={EmptyState} onCount={onCount.services} />
+            </div>
+            <div role="tabpanel" id="dept-panel-history" aria-labelledby="dept-tab-history" hidden={activeTab !== 'history'}>
+                {activeTab === 'history' && (
+                  <HistoryLog title={`${normalizedDepartment} history`} label={`${normalizedDepartment}-history`.replace(/[^a-z0-9-]+/gi, '-').toLowerCase()} table="consultations"
+                    match={c => {
+                      const dl = normalizedDepartment.toLowerCase()
+                      const sp = (c.speciality || '').toLowerCase()
+                      return sp === dl || (c.refer_to || '').toLowerCase() === dl || (normalizedDepartment === 'OPD / Outpatient' && sp === 'general')
+                    }}
+                    columns={[
+                      { label: 'Doctor', value: c => drName(c.doctor_name) || '—' },
+                      { label: 'Diagnosis', value: c => c.diagnosis || '—' },
+                      { label: 'Sent to', value: c => c.disposition || '—' },
+                    ]} />
+                )}
             </div>
             <div role="tabpanel" id="dept-panel-report" aria-labelledby="dept-tab-report" hidden={activeTab !== 'report'}>
                 <DepartmentReport hospitalId={hospitalId} hospitalName={hospitalName} department={normalizedDepartment} matchesDepartment={matchesDepartment} css={css} SectionCard={SectionCard} />

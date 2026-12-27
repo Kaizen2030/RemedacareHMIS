@@ -16,6 +16,7 @@ import { NetworkPatientImport, PatientNetworkPanel } from './patients/NetworkToo
 import { ClerkingView } from '../components/ClerkingNotes'
 import DoctorAssessment from './patients/DoctorAssessment'
 import QueueBoard from './patients/QueueBoard'
+import HistoryLog from '../components/HistoryLog'
 import { useNarrow } from '../ui'
 
 /*
@@ -1314,9 +1315,9 @@ const referWard = wards.find(w => w.id === refer_ward)
  {phone && (
  <div data-phone-keep="" style={s.mWrap}>
   <div style={s.mSeg}>
-   {[['queue','Queue',visits.length,'clip'],['registry','Registry',patientTotal,'people']].map(([id,label,count,icon])=>(
+   {[['queue','Queue',visits.length,'clip'],['registry','Registry',patientTotal,'people'],['history','History',null,'clip']].map(([id,label,count,icon])=>(
     <button key={id} type="button" aria-pressed={view===id} style={{...s.mSegBtn,...(view===id?s.mSegOn:{})}} onClick={()=>setView(id)}>
-     <MIcon name={icon}/>{label}<span style={{...s.mSegCount,...(view===id?s.mSegCountOn:{})}}>{count}</span>
+     <MIcon name={icon}/>{label}{count !== null && <span style={{...s.mSegCount,...(view===id?s.mSegCountOn:{})}}>{count}</span>}
     </button>
    ))}
   </div>
@@ -1356,6 +1357,7 @@ const referWard = wards.find(w => w.id === refer_ward)
  </select>
  <button style={{...s.tabToggle,...(view==='queue'?s.tabActive:{})}} onClick={()=>setView('queue')}>📋 Queue</button>
  <button style={{...s.tabToggle,...(view==='registry'?s.tabActive:{})}} onClick={()=>setView('registry')}>👥 Registry</button>
+ <button style={{...s.tabToggle,...(view==='history'?s.tabActive:{})}} onClick={()=>setView('history')}>History</button>
  <button
  style={{...s.primaryBtn, ...(canRegister ? {} : s.btnDisabled)}}
  onClick={openRegister}
@@ -1399,15 +1401,25 @@ const referWard = wards.find(w => w.id === refer_ward)
   </div>
  </div>
  )}
+ {/* every visit by date, for audit */}
+ {view==='history' && (
+  <HistoryLog title="Visits" label="visits" table="visits" columns={[
+   { label: 'Visit', value: v => [v.visit_number, v.visit_type].filter(Boolean).join(' · ') || '—' },
+   { label: 'Doctor', value: v => v.assigned_doctor_name || '—' },
+   { label: 'Clinic', value: v => v.speciality || '—' },
+   { label: 'Pays by', value: v => v.admission_payment_method || 'Cash' },
+   { label: 'Status', value: v => v.status || '—' },
+  ]} />
+ )}
  {/* ── SEARCH BAR ─────────────────────────────────────────────────────── */}
- <div style={s.searchWrap}>
+ {view!=='history' && <div style={s.searchWrap}>
  <span style={s.searchIcon}><MIcon name="search" size={16}/></span>
  <input style={phone ? {...s.searchInput, padding:'12px 12px 12px 38px', borderRadius:12, fontSize:15} : s.searchInput}
  aria-label="Search patients"
  placeholder={phone ? (view==='queue' ? 'Search name, phone, or visit ID…' : 'Search name, phone, or ID…') : (view==='queue'?'Search name, phone, visit number, patient number...':'Search name, phone, national ID, patient number...')}
  value={searchDraft} onChange={e=>setSearchDraft(e.target.value)}/>
  {searchDraft && <span style={s.clearBtn} onClick={()=>setSearchDraft('')}></span>}
- </div>
+ </div>}
 
  {/* ══ QUEUE VIEW ════════════════════════════════════════════════════════ */}
  {view==='queue' && !phone && (

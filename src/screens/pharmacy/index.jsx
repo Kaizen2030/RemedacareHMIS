@@ -8,6 +8,7 @@ import { resolveDrug, matchesDrugSearch, normalizeDrugText } from '../../utils/p
 import { validatePrescriptionPpb } from '../../utils/ppbCatalogue'
 import { executeWithFallback, omitKeys, writeSkippingMissingColumns } from '../../utils/dbCompat'
 import { closeVisitIfDone, isInpatientVisit, runningBillSummary } from '../../utils/visitClose'
+import HistoryLog from '../../components/HistoryLog'
 import { broadcastAntibiogramUpdated, broadcastPrescriptionsChanged, broadcastStewardshipChanged, broadcastWorkflowChanged } from '../../utils/workflowEvents'
 import { buildWorkflowInvoiceNote, createServiceLine, parseWorkflowInvoiceNote, SERVICE_SOURCES, stringifyServiceLines } from '../../utils/workflowBilling'
 import { buildAmrInterventions, summarizeAmrInterventions } from '../../utils/hospitalSignals'
@@ -2874,7 +2875,7 @@ export default function Pharmacy() {
     <div style={css.page}>
       <div style={css.wrap}>
         <div role="group" aria-label="Pharmacy view" style={css.tabs}>
-          {[['dispense', 'Dispense'], ['wards', 'Wards & all prescriptions']].map(([key, label]) => (
+          {[['dispense', 'Dispense'], ['wards', 'Wards & all prescriptions'], ['history', 'History']].map(([key, label]) => (
             <button key={key} type="button" aria-pressed={view === key} style={{ ...css.tab, ...(view === key ? css.tabActive : {}) }} onClick={() => { if (view === 'wards' && key === 'dispense') fetchData(); setView(key) }}>{label}</button>
           ))}
           {satellites.length > 0 && view === 'dispense' && (
@@ -2886,7 +2887,15 @@ export default function Pharmacy() {
             </label>
           )}
         </div>
-        {view === 'wards' ? (
+        {view === 'history' ? (
+          <HistoryLog title="Pharmacy history" label="pharmacy-history" table="prescriptions" columns={[
+            { label: 'Drug', value: rx => `${rx.drug_name || '—'}${rx.quantity ? ` × ${rx.quantity}` : ''}` },
+            { label: 'Doctor', value: rx => drName(rx.prescribed_by) || '—' },
+            { label: 'Status', value: rx => getRxStatus(rx) },
+            { label: 'Pharmacist', value: rx => rx.dispensed_by || rx.approved_by || '—' },
+            { label: 'Released', value: rx => (rx.dispensed_at ? new Date(rx.dispensed_at).toLocaleString('en-KE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') },
+          ]} />
+        ) : view === 'wards' ? (
           <Suspense fallback={<EmptyState title="Loading..." text="" />}><Prescriptions embedded /></Suspense>
         ) : (<>
         <PharmacyStockPanel

@@ -39,8 +39,9 @@ import usePatientAccessLog from '../../hooks/useAccessLog'
 import { useNarrow } from '../../ui'
 import { priceForPayer } from '../../utils/hospitalConfig'
 import { DOCTOR_STAGES, openSince, sortDoctorQueue } from '../../utils/openVisits'
-import { insurerFor, visitPayer } from '../../utils/payer'
+import { drName, insurerFor, visitPayer } from '../../utils/payer'
 import PayModePicker from '../../components/PayModePicker'
+import HistoryLog from '../../components/HistoryLog'
 
 const DISPOSITIONS = ['OPD - Send Home', 'Admit - Inpatient', 'Refer to Specialist', 'Send to Lab', 'Send to Pharmacy', 'Emergency Admit']
 const SPECIALITIES = ['General Medicine','Paediatrics','Obstetrics & Gynaecology','Surgery','Orthopaedics','ENT','Dermatology','Cardiology','Neurology','Oncology','Urology','Dental','Emergency','Mental Health & Psychiatry','Eye Clinic','Physiotherapy','Nutrition & Dietetics','Community Health','ICU / HDU','Theatre / Surgery','Inpatient / Wards','Maternity','Laboratory','Radiology & Imaging','Pharmacy']
@@ -1501,10 +1502,15 @@ async function handleSave() {
     {(!phone || selected) && <div style={phone ? { ...s.rightPanel, overflow: 'visible' } : s.rightPanel}>
      {phone && selected && <button type="button" onClick={() => setSelected(null)} style={s.backToQueue}>← Doctor queue</button>}
      {!selected ? (
-      <div style={s.noSelection}>
-       <div style={{ fontSize: '64px', marginBottom: '16px' }}></div>
-       <div style={{ fontSize: '20px', fontWeight: '700', color: '#333', marginBottom: '8px' }}>Select a patient</div>
-       <div style={{ fontSize: '14px', color: '#888' }}>Choose a patient from the queue to start consultation</div>
+      <div style={{ padding: phone ? 0 : 4 }}>
+       <div style={{ fontSize: 13, color: '#667085', margin: '4px 2px 12px' }}>Choose a patient from the queue to start, or look up who was seen below.</div>
+       {/* audit: every consultation by date, searchable */}
+       <HistoryLog title="Patients seen" label="consultations" table="consultations" columns={[
+        { label: 'Doctor', value: c => drName(c.doctor_name) || '—' },
+        { label: 'Clinic', value: c => c.speciality || '—' },
+        { label: 'Diagnosis', value: c => c.diagnosis || '—' },
+        { label: 'Sent to', value: c => c.disposition || '—' },
+       ]} />
       </div>
      ) : (
       <>
