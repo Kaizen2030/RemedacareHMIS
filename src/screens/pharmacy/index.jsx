@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { canPerformAction } from '../../access'
 import supabase from '../../supabase'
 import { fetchAll } from '../../utils/fetchAll'
@@ -22,6 +22,7 @@ import DrugPhoto from '../../components/DrugPhoto'
 import { needsSubstitutionNote, readSubstitution, SUBSTITUTE_REASONS, substitutionLine } from '../../utils/substitution'
 import PharmacyStockPanel from './PharmacyStockPanel'
 import { notifySentToCashier, unpaidInvoiceFields } from '../../utils/payments/invoices'
+import { drName, visitPayer } from '../../utils/payer'
 import { buildQuoteMap, checkPaidQuoteMatches, findQuoteFor, QUOTE_NOTE_PATTERN, QUOTE_PREFIX, quoteState } from '../../utils/pharmacyQuotes'
 import { loadHospitalInteractions, pharmacyCdsAlerts, runCds } from '../../utils/cds'
 import { notifyError, notifyFromLegacyAlert, notifyInfo, notifySuccess, notifyWarning } from '../../notifications'
@@ -980,6 +981,7 @@ function PatientGroupCard({
   onReject,
   onRelease,
   onSubstitute,
+  compact = false,
 }) {
   const counts = { Pending: 0, Approved: 0, Released: 0, Rejected: 0 }
   let totalAmount = 0
@@ -1004,6 +1006,66 @@ function PatientGroupCard({
     return time > latest ? time : latest
   }, 0)
 
+  const drugBoxes = group.drugs.map(rx => (
+    <RxRow
+      key={rx.id}
+      rx={rx}
+      meta={getRxMeta(rx)}
+      actionBusy={actionBusy}
+      canApprovePrescription={canApprovePrescription}
+      canReleaseDrugs={canReleaseDrugs}
+      onApprove={onApprove}
+      onReject={onReject}
+      onRelease={selectedRx => onRelease(group, [selectedRx])}
+      onSubstitute={onSubstitute ? selectedRx => onSubstitute(selectedRx, group) : null}
+      allergyAlerts={allergyByRx[rx.id] || []}
+    />
+  ))
+  if (compact) {
+    const insured = isInsurancePaymentMethod(group.payer)
+    const paid = approvedDrugs.length > 0 && approvedDrugs.every(rx => quoteState(getRxMeta(rx).quote) === 'paid')
+    const billed = approvedDrugs.length > 0 && !paid && approvedDrugs.every(rx => getRxMeta(rx).quote)
+    return (
+      <section aria-label="Prescription" style={{ ...css.card, overflow: 'hidden' }}>
+        <div style={{ padding: '12px 16px', borderBottom: `1px solid ${C.border}`, display: 'flex', justifyContent: 'space-between', gap: '10px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: '15px', fontWeight: 800 }}>Prescription</div>
+            <div style={{ fontSize: '12px', color: C.sub, marginTop: '2px' }}>
+              {[`${group.drugs.length} drug${group.drugs.length !== 1 ? 's' : ''}`, group.doctor && drName(group.doctor), latestDate > 0 && new Date(latestDate).toLocaleString('en-KE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ')}
+            </div>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
+              {counts.Pending > 0 && <Badge color="yellow" label={`${counts.Pending} to approve`} />}
+              {counts.Approved > 0 && <Badge color="blue" label={`${counts.Approved} approved`} />}
+              {counts.Released > 0 && <Badge color="green" label={`${counts.Released} dispensed`} />}
+              {counts.Rejected > 0 && <Badge color="red" label={`${counts.Rejected} rejected`} />}
+              {group.amrAlertCount > 0 && <Badge color="red" label={`AMR alert ${group.amrAlertCount}`} />}
+            </div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div style={{ fontSize: '11px', color: C.sub, fontWeight: 700, textTransform: 'uppercase' }}>Total</div>
+            <div style={{ fontSize: '17px', fontWeight: 800 }}>{formatKES(totalAmount)}</div>
+          </div>
+        </div>
+        <div style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>{drugBoxes}</div>
+        <div role="group" aria-label="Actions" style={{ padding: '12px 16px', borderTop: `1px solid ${C.border}`, background: C.bg, display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>
+          {!pendingDrugs.length && !approvedDrugs.length && <span style={{ fontSize: '12.5px', color: C.sub, marginRight: 'auto' }}>Nothing left to do for this prescription.</span>}
+          {pendingDrugs.length > 0 && (
+            <button type="button" style={{ ...css.btn, ...css.btnSoft }} disabled={actionBusy || !canApprovePrescription}
+              title={!canApprovePrescription ? 'Only pharmacists can approve prescriptions' : ''} onClick={() => onApprove(pendingDrugs)}>
+              {actionBusy ? 'Working...' : `1. Approve ${pendingDrugs.length === group.drugs.length ? 'all' : 'pending'} (${pendingDrugs.length})`}
+            </button>
+          )}
+          {approvedDrugs.length > 0 && (
+            <button type="button" style={{ ...css.btn, ...(paid ? css.btnPri : css.btnBlue) }} disabled={actionBusy || !canReleaseDrugs}
+              title={!canReleaseDrugs ? 'Only pharmacists can release drugs' : ''} onClick={() => onRelease(group, approvedDrugs)}>
+              {actionBusy ? 'Working...' : insured ? `2. Bill ${group.payer} & dispense (${approvedDrugs.length})` : paid ? `3. Dispense (${approvedDrugs.length})` : billed ? `Waiting for payment · open (${approvedDrugs.length})` : `2. Bill / dispense (${approvedDrugs.length})`}
+            </button>
+          )}
+        </div>
+      </section>
+    )
+  }
+
   return (
     <div style={{ ...css.card, overflow: 'hidden', borderLeft: `4px solid ${counts.Pending ? C.warn : counts.Approved ? C.blue : counts.Released ? C.success : C.danger}` }}>
       <div style={{ padding: '16px', cursor: 'pointer' }} onClick={onToggle}>
@@ -1024,7 +1086,7 @@ function PatientGroupCard({
               {group.bloodGroup && <span>Blood {group.bloodGroup}</span>}
               {group.visitNumber && <span>Visit {group.visitNumber}</span>}
               {group.visitType && <span>{group.visitType}</span>}
-              {group.doctor && <span>Dr. {group.doctor}</span>}
+              {group.doctor && <span>{drName(group.doctor)}</span>}
               <span>Requested by {group.requestingDepartment || getRequestingDepartmentLabel(group.speciality)}</span>
               {(group.ward || group.bedNo) && <span>{group.ward || 'Ward'}{group.bedNo ? ` / ${group.bedNo}` : ''}</span>}
               {latestDate > 0 && <span>{new Date(latestDate).toLocaleString('en-KE')}</span>}
@@ -1322,7 +1384,16 @@ export default function Pharmacy() {
     return data || []
   }
 
+  // Only the first load shows "Loading"; later refreshes run quietly so an open patient stays open.
+  const loadedOnce = useRef(false)
+  const busy = useRef(false)
+  const again = useRef(false)
+  const soon = useRef(null)
+  // many changes at once (a busy cashier, a stock count) become one refresh
+  const refreshSoon = () => { clearTimeout(soon.current); soon.current = setTimeout(() => { void fetchData() }, 1000) }
+
   async function fetchData() {
+    if (busy.current) { again.current = true; return }
     if (!hospitalId) {
       setPrescriptions([])
       setInventory([])
@@ -1338,7 +1409,8 @@ export default function Pharmacy() {
       return
     }
 
-    setLoading(true)
+    if (!loadedOnce.current) setLoading(true)
+    busy.current = true
 
     try {
       // Run core queries — wrap optional ones so they never crash the whole fetch
@@ -1412,7 +1484,7 @@ export default function Pharmacy() {
 
       const [pRes, vRes] = await Promise.all([
         patientIds.length > 0
-          ? supabase.from('patients').select('id,full_name,age,gender,phone,blood_group,allergies,chronic_conditions,patient_number').in('id', patientIds)
+          ? supabase.from('patients').select('*').in('id', patientIds)
           : Promise.resolve({ data: [] }),
         visitIds.length > 0
           ? supabase.from('visits').select('*').in('id', visitIds)
@@ -1476,7 +1548,10 @@ export default function Pharmacy() {
     } catch (err) {
       console.error('Pharmacy fetchData crashed', err)
     } finally {
+      loadedOnce.current = true
+      busy.current = false
       setLoading(false)
+      if (again.current) { again.current = false; refreshSoon() }
     }
   }
 
@@ -1506,13 +1581,13 @@ export default function Pharmacy() {
     if (!hospitalId) return undefined
 
     const timer = setInterval(fetchData, 30000)
-    const localHandler = () => fetchData()
+    const localHandler = () => refreshSoon()
     const channel = supabase
       .channel(`pharmacy-screen-${hospitalId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'prescriptions', filter: `hospital_id=eq.${hospitalId}` }, () => fetchData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `hospital_id=eq.${hospitalId}` }, () => fetchData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'pharmacy_inventory', filter: `hospital_id=eq.${hospitalId}` }, () => fetchData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'microbiology_results', filter: `hospital_id=eq.${hospitalId}` }, () => fetchData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'prescriptions', filter: `hospital_id=eq.${hospitalId}` }, () => refreshSoon())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'invoices', filter: `hospital_id=eq.${hospitalId}` }, () => refreshSoon())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'pharmacy_inventory', filter: `hospital_id=eq.${hospitalId}` }, () => refreshSoon())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'microbiology_results', filter: `hospital_id=eq.${hospitalId}` }, () => refreshSoon())
       .subscribe()
 
     window.addEventListener('remedacare:prescriptions_changed', localHandler)
@@ -1522,6 +1597,7 @@ export default function Pharmacy() {
 
     return () => {
       clearInterval(timer)
+      clearTimeout(soon.current)
       window.removeEventListener('remedacare:prescriptions_changed', localHandler)
       window.removeEventListener('remedacare:antibiogram_updated', localHandler)
       window.removeEventListener('remedacare:stewardship_changed', localHandler)
@@ -1613,6 +1689,10 @@ export default function Pharmacy() {
       remaining -= used
     })
 
+    // A medicine with no batch records at all is not batch-tracked: the stock count (checked separately) decides,
+    // exactly as the database dispense does. Only tracked medicines must be covered by unexpired batches.
+    if (batches.length === 0) remaining = 0
+
     return {
       allocations,
       availableQty: validBatches.reduce((sum, batch) => sum + Number(batch.quantity_remaining || 0), 0),
@@ -1671,6 +1751,7 @@ export default function Pharmacy() {
           patientId: rx.patients?.id || rx.patient_id || null,
           whatsappUrl: rx.patients?.phone ? `https://wa.me/${formatKenyanPhoneForWhatsApp(rx.patients.phone)}` : null,
           latestVitals: latestVitalsByVisit[rx.visit_id] || null,
+          payer: visitPayer(rx.visits, rx.patients),
           amrAlertCount: 0,
           drugs: [],
         })
@@ -2399,6 +2480,7 @@ export default function Pharmacy() {
       form.notes.trim(),
       splitSummary,
       ppbRiskSummary,
+      options.ppbChecked ? 'SHA cover confirmed by hand by the pharmacist (PPB catalogue not available here)' : null,
       reviewResetIds.length > 0 ? `${reviewResetIds.length} line(s) returned for pharmacist review after partial dispensing` : null,
       selectedItems.some(item => item.pendingQuantity > 0) ? `Partial dispense: ${selectedItems.filter(item => item.pendingQuantity > 0).map(item => `${item.rx.drug_name} pending ${item.pendingQuantity}`).join(', ')}` : null,
     ].filter(Boolean).join(' | ') || `Pharmacy receipt: ${receiptNumber}`
@@ -2784,7 +2866,7 @@ export default function Pharmacy() {
   }
 
   function toggleGroup(groupKey) {
-    setExpandedGroups(prev => ({ ...prev, [groupKey]: !prev[groupKey] }))
+    setExpandedGroups(prev => (prev[groupKey] ? {} : { [groupKey]: true }))
   }
 
   return (
@@ -2838,6 +2920,8 @@ export default function Pharmacy() {
           rxFilter={rxFilter}
           setRxFilter={setRxFilter}
           filteredGroups={filteredGroups}
+          allGroups={grouped}
+          isInsured={isInsurancePaymentMethod}
           statusCounts={statusCounts}
           loading={loading}
           expandedGroups={expandedGroups}
@@ -2905,7 +2989,7 @@ export default function Pharmacy() {
               <div>
                 <h3 style={css.modalTitle}>⚠️ SHA Reimbursement Risk</h3>
                 <div style={css.modalSub}>
-                  Confirmed PPB/SHA restrictions or unavailable catalogue data require manual review. Continuing this release converts it to patient self-pay.
+                  Check these before billing SHA. Drugs confirmed off the PPB list must be paid by the patient; if the catalogue just could not be checked, confirm cover and bill SHA.
                 </div>
               </div>
               <button style={{ ...css.btn, ...css.btnGhost, padding: '7px 12px' }} onClick={() => !actionBusy && setPpbRiskModal(null)}>Close</button>
@@ -2936,6 +3020,16 @@ export default function Pharmacy() {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button style={{ ...css.btn, ...css.btnGhost }} onClick={() => setPpbRiskModal(null)} disabled={actionBusy}>Cancel Dispensing</button>
+              {ppbRiskModal.results.every(result => result.catalogue_status === 'unverified') && (
+                <button
+                  style={{ ...css.btn, ...css.btnPri }}
+                  disabled={actionBusy}
+                  title="The catalogue could not be checked here. Use this after confirming the drug is covered."
+                  onClick={() => handleRelease(ppbRiskModal.form, { skipPpbCheck: true, ppbChecked: true })}
+                >
+                  {actionBusy ? 'Processing...' : 'I checked: bill SHA'}
+                </button>
+              )}
               <button
                 style={{ ...css.btn, ...css.btnDanger }}
                 disabled={actionBusy}

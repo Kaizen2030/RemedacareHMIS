@@ -32,13 +32,15 @@ import ConsultationForm from './ConsultationForm'
 import { ClerkingView } from '../../components/ClerkingNotes'
 import ConsultationLabResults from './ConsultationLabResults'
 import ConsultationQueue from './ConsultationQueue'
-import { isSelfPayMethod, unpaidInvoiceFields } from '../../utils/payments/invoices'
+import { unpaidInvoiceFields } from '../../utils/payments/invoices'
 import { alertsByRow, loadHospitalInteractions, runCds } from '../../utils/cds'
 import { notifyError, notifySuccess, notifyWarning } from '../../notifications'
 import usePatientAccessLog from '../../hooks/useAccessLog'
 import { useNarrow } from '../../ui'
 import { priceForPayer } from '../../utils/hospitalConfig'
 import { DOCTOR_STAGES, openSince, sortDoctorQueue } from '../../utils/openVisits'
+import { insurerFor, visitPayer } from '../../utils/payer'
+import PayModePicker from '../../components/PayModePicker'
 
 const DISPOSITIONS = ['OPD - Send Home', 'Admit - Inpatient', 'Refer to Specialist', 'Send to Lab', 'Send to Pharmacy', 'Emergency Admit']
 const SPECIALITIES = ['General Medicine','Paediatrics','Obstetrics & Gynaecology','Surgery','Orthopaedics','ENT','Dermatology','Cardiology','Neurology','Oncology','Urology','Dental','Emergency','Mental Health & Psychiatry','Eye Clinic','Physiotherapy','Nutrition & Dietetics','Community Health','ICU / HDU','Theatre / Surgery','Inpatient / Wards','Maternity','Laboratory','Radiology & Imaging','Pharmacy']
@@ -935,14 +937,14 @@ async function selectVisit(visit) {
    // Use admission_fee if reception already collected it, otherwise use price list
    // Payer price list (SHA / insurer / corporate) overrides the base tariff when one is set in Settings
    const payerPrice = await priceForPayer(supabase, hospitalId, chargeCode, cc?.unit_price_kes || 500, {
-    paymentMethod: visit.admission_payment_method,
+    paymentMethod: visitPayer(visit, visit.patients),
     insurer: visit.patients?.insurer_name || visit.patients?.insurance,
    })
    const amount = visit.admission_fee
     ? Number(visit.admission_fee)
     : payerPrice.amount
 
-   const paymentMethod = visit.admission_payment_method || 'Cash'
+   const paymentMethod = visitPayer(visit, visit.patients)
    // Bills start unpaid. Money taken at reception is recorded against the registration invoice by
    // the payment window; never assume a visit fee was paid just because one was entered.
    const unpaid = unpaidInvoiceFields(amount)
@@ -969,7 +971,7 @@ async function selectVisit(visit) {
     services: stringifyServiceLines([serviceLine]),
     ...unpaid,
     payment_method: paymentMethod,
-    insurer: !isSelfPayMethod(paymentMethod) ? paymentMethod : null,
+    insurer: insurerFor(paymentMethod),
     sha_member_no: visit.sha_member_no || null,
     status,
     notes: buildWorkflowInvoiceNote({
@@ -1532,18 +1534,14 @@ async function handleSave() {
             Draft auto-saved locally at {new Date(lastLocalDraftAt).toLocaleTimeString('en-KE')}
            </div>
           )}
-          {(selected.admission_fee || selected.admission_payment_method || selected.mpesa_ref) && (
-           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+          {selected.id && !selected._viewOnly && (
+           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
             {selected.admission_fee ? (
              <div style={{ background: '#F4F7F6', border: '1px solid #DDE4E0', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: '#111', fontWeight: 600 }}>
               💰 Consultation Fee: KES {parseFloat(selected.admission_fee || 0).toLocaleString()}
              </div>
             ) : null}
-            {selected.admission_payment_method ? (
-             <div style={{ background: '#F4F7F6', border: '1px solid #DDE4E0', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: '#111', fontWeight: 600 }}>
-              🧾 Payment: {selected.admission_payment_method}
-             </div>
-            ) : null}
+            <PayModePicker key={selected.id} visit={selected} patient={selected.patients} hospitalId={hospitalId} onChange={(value) => setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, admission_payment_method: value } : prev))} />
             {selected.mpesa_ref ? (
              <div style={{ background: '#F4F7F6', border: '1px solid #DDE4E0', borderRadius: 10, padding: '8px 12px', fontSize: 12, color: '#111', fontWeight: 600 }}>
               🔗 M-Pesa Ref: {selected.mpesa_ref}

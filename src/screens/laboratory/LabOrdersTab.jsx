@@ -2,6 +2,7 @@
 // the results, the normal ranges and the next step for each.
 import { useEffect, useMemo, useState } from 'react'
 import { useNarrow } from '../../ui'
+import PayModePicker from '../../components/PayModePicker'
 import { groupLabPatients, isOpenTest, patientKey, resultRows } from '../../utils/labPatients'
 
 const PAGE = 20
@@ -148,6 +149,8 @@ export default function LabOrdersTab({
   )
 
   const uncollected = open ? open.items.filter((t) => isOpenTest(t) && getWorkflowStage(t) === 'Ordered') : []
+  // the visit still being worked on: its "Pays by" can be asked and changed here before the lab bill is made
+  const payVisit = open ? (open.items.find((t) => t.visit_id && isOpenTest(t)) || null) : null
   const panel = open && (
     <aside aria-label="Patient lab tests" style={{ background: '#fff', border: '1px solid #EAECF0', borderRadius: 12, overflow: 'hidden', minWidth: 0, position: phone ? 'static' : 'sticky', top: 8 }}>
       <div style={{ padding: '12px 14px', borderBottom: '1px solid #EAECF0', background: open.critical ? '#FEF3F2' : '#fff' }}>
@@ -160,6 +163,7 @@ export default function LabOrdersTab({
           {billTag(open.items)}
           {!phone && <button type="button" aria-label="Close patient" onClick={() => show(open.key)} style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 18, color: '#667085', lineHeight: 1 }}>×</button>}
         </div>
+        {payVisit && <div style={{ marginTop: 8 }}><PayModePicker key={payVisit.visit_id} visit={{ id: payVisit.visit_id, payment_method: payVisit.payment_method }} patient={patientsById[payVisit.patient_id]} /></div>}
         {uncollected.length > 1 && <button type="button" style={{ ...primary, marginTop: 8 }} onClick={() => collectSamples(uncollected)}>All {uncollected.length} samples collected</button>}
       </div>
       <div style={{ overflow: 'auto', maxHeight: phone ? 'none' : 'calc(var(--screen-h, 100vh) - 190px)', background: '#F9FAFB', padding: '16px 16px 2px' }}>

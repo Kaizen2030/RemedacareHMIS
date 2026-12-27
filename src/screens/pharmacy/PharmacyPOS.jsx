@@ -104,8 +104,11 @@ function ReleaseModal({ state, getRxMeta, hospitalName, pharmacistName, pharmacy
     return state.items || []
   }, [state])
 
+  // start on the patient's own payer (SHA, an insurer, cash...) instead of always cash
+  const payer = state?.group?.payer || 'Cash'
+  const payOptions = PAYMENT_OPTIONS.includes(payer) ? PAYMENT_OPTIONS : [payer, ...PAYMENT_OPTIONS]
   const [form, setForm] = useState({
-    payment_method: 'Cash',
+    payment_method: payer,
     mpesa_ref: '',
     notes: '',
     released_by: pharmacistName || '',
@@ -134,7 +137,7 @@ function ReleaseModal({ state, getRxMeta, hospitalName, pharmacistName, pharmacy
     })
 
     setForm({
-      payment_method: 'Cash',
+      payment_method: payer,
       mpesa_ref: '',
       notes: '',
       released_by: pharmacistName || '',
@@ -145,7 +148,7 @@ function ReleaseModal({ state, getRxMeta, hospitalName, pharmacistName, pharmacy
     setPosLines(nextLines)
     setActiveRxId(nextLines[0]?.rxId || null)
     setInventorySearch(nextLines[0]?.searchText || '')
-  }, [state, pharmacistName, reviewItems, getRxMeta])
+  }, [state, pharmacistName, reviewItems, getRxMeta, payer])
 
   if (!reviewItems.length) return null
 
@@ -456,7 +459,7 @@ function ReleaseModal({ state, getRxMeta, hospitalName, pharmacistName, pharmacy
                     value={form.payment_method}
                     onChange={e => setForm(prev => ({ ...prev, payment_method: e.target.value }))}
                   >
-                    {PAYMENT_OPTIONS.map(option => <option key={option}>{option}</option>)}
+                    {payOptions.map(option => <option key={option}>{option}</option>)}
                   </select>
                 </div>
               </div>

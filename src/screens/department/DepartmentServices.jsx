@@ -6,8 +6,9 @@ import { notifyError } from '../../notifications'
 import { serviceCode, suggestedServices } from '../../data/departmentServices'
 import { canonicalDepartmentName } from '../../utils/departmentNames'
 import { priceForPayer } from '../../utils/hospitalConfig'
-import { isSelfPayMethod, unpaidInvoiceFields } from '../../utils/payments/invoices'
+import { unpaidInvoiceFields } from '../../utils/payments/invoices'
 import { buildWorkflowInvoiceNote, createServiceLine, SERVICE_SOURCES, stringifyServiceLines } from '../../utils/workflowBilling'
+import { insurerFor, visitPayer } from '../../utils/payer'
 
 const kes = (n) => `KES ${Number(n || 0).toLocaleString('en-KE')}`
 
@@ -27,8 +28,8 @@ export const billableServices = (rows) => rows.filter((c) => String(c.category |
 export async function billDepartmentServices({ hospitalId, visit, department, services, picked, consultationId }) {
   const chosen = services.filter((s) => Number(picked[s.id]) > 0)
   if (!chosen.length) return { billed: 0 }
-  const payMethod = visit.admission_payment_method || 'Cash'
-  const insurer = visit.patients?.insurer_name || visit.patients?.insurance
+  const payMethod = visitPayer(visit, visit.patients)
+  const insurer = insurerFor(payMethod) || visit.patients?.insurer_name || visit.patients?.insurance
   const lines = []
   for (const s of chosen) {
     const qty = Math.max(1, Math.round(Number(picked[s.id])))
@@ -40,7 +41,7 @@ export async function billDepartmentServices({ hospitalId, visit, department, se
   const { error } = await supabase.from('invoices').insert({
     hospital_id: hospitalId, patient_id: visit.patient_id, patient_name: visit.patients?.full_name || visit.patient_name || '', visit_id: visit.id,
     invoice_no: `INV-${Date.now().toString().slice(-6)}`, services: stringifyServiceLines(lines), ...unpaidInvoiceFields(total),
-    payment_method: payMethod, insurer: !isSelfPayMethod(payMethod) ? payMethod : null,
+    payment_method: payMethod, insurer: insurerFor(payMethod),
     notes: buildWorkflowInvoiceNote({ source: SERVICE_SOURCES.PROCEDURE, sourceId: consultationId, visitId: visit.id, summary: `${department}: ${chosen.map((s) => s.name).join(', ')}`.slice(0, 200) }),
   })
   if (error) { notifyError(`The services were not billed: ${error.message}. Add them at the cashier.`); return { billed: 0, error } }

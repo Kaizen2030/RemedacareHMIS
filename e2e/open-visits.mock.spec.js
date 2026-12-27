@@ -71,6 +71,9 @@ test('actions sit on the tab line; abnormal results are never listed as normal',
   await db.install(page)
   await page.goto('/#/consultation')
   await page.getByText('Mary Wanjiru Kamau').first().click()
+  // results are back, so the patient opens on Lab Results; the summary is on the Consultation tab
+  await expect(page.getByText('Lab Tests — This Visit')).toBeVisible()
+  await page.getByRole('button', { name: /^\s*Consultation$/ }).click()
   await expect(page.getByLabel('Abnormal / positive')).toContainText('HbA1c')
   await expect(page.getByLabel('Normal / negative')).toContainText('Creatinine')
   await expect(page.getByLabel('Normal / negative')).not.toContainText('HbA1c')

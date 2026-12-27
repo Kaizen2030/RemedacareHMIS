@@ -64,7 +64,7 @@ export default function PharmacyPatientHistory({ group }) {
       const [consultations, medicines, labs, visits] = await Promise.all([
         safe(supabase.from('consultations').select('*').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(20)),
         safe(supabase.from('prescriptions').select('*').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(80)),
-        safe(supabase.from('lab_tests').select('*').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(60)),
+        safe(supabase.from('lab_tests').select('*').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('ordered_at', { ascending: false }).limit(60)),
         safe(supabase.from('visits').select('id, visit_number, visit_type, status, assigned_doctor_name, chief_complaint, created_at').eq('hospital_id', hospitalId).eq('patient_id', patientId).order('created_at', { ascending: false }).limit(20)),
       ])
       if (live) setData({ consultations, medicines, labs, visits, problems })

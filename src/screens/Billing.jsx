@@ -11,6 +11,8 @@ import PaymentModal from '../components/PaymentModal'
 import PaymentsCashUp from '../components/PaymentsCashUp'
 import { isSelfPayMethod } from '../utils/payments/invoices'
 import { notifyError, notifyFromLegacyAlert, notifyWarning } from '../notifications'
+import BillingByPatient from './billing/BillingByPatient'
+import { billPayer } from '../utils/billingPatients'
 
 const css = {
   page: { minHeight: 'var(--screen-h, 100vh)', background: C.bg, fontFamily: typography.fontFamily, fontSize: '13px', color: C.text },
@@ -690,6 +692,8 @@ export default function Billing() {
   const [showCashUp, setShowCashUp] = useState(false)
   const [ledger, setLedger] = useState([])
   const [loading, setLoading] = useState(false)
+  const [billView, setBillView] = useState('patients')
+  const [billPage, setBillPage] = useState(0)
   const canTakePayment = canPerformAction(userRole, 'record_payment')
 
   const { staff: allStaff } = useStaff()
@@ -873,6 +877,7 @@ export default function Billing() {
     return true
   }
 
+  const patientsById = useMemo(() => Object.fromEntries((patients || []).map(p => [p.id, p])), [patients])
   const filtered = invoices.filter(inv => {
     const created = new Date(inv.created_at || 0)
     const now = new Date()
@@ -888,10 +893,16 @@ export default function Billing() {
     const matchSearch = !q ||
       inv.patient_name?.toLowerCase().includes(q) ||
       inv.invoice_no?.toLowerCase().includes(q) ||
+      String(patientsById[inv.patient_id]?.phone || '').toLowerCase().includes(q) ||
+      String(patientsById[inv.patient_id]?.patient_no || patientsById[inv.patient_id]?.patient_number || '').toLowerCase().includes(q) ||
       serviceText.toLowerCase().includes(q) ||
       String(visitLabelById[inv.visit_id] || inv.visit_id || '').toLowerCase().includes(q)
     return matchDate && matchStatus && matchPay && matchSearch && matchesFocusContext(inv.visit_id, inv.patient_name)
   })
+
+  const BILL_PAGE = 25
+  const billPages = Math.max(1, Math.ceil(filtered.length / BILL_PAGE))
+  const billPageNow = Math.min(billPage, billPages - 1)
 
   const visitGroups = Object.values(invoices.reduce((acc, inv) => {
     if (!inv.visit_id) return acc
@@ -909,10 +920,13 @@ export default function Billing() {
   const workflowCards = useMemo(() => {
     const q = search.trim().toLowerCase()
 
+    const invByVisit = new Map(), labsByVisit = new Map()
+    for (const inv of invoices) if (inv.visit_id) invByVisit.set(inv.visit_id, [...(invByVisit.get(inv.visit_id) || []), inv])
+    for (const test of labTests) if (test.visit_id) labsByVisit.set(test.visit_id, [...(labsByVisit.get(test.visit_id) || []), test])
     return visits
       .map(visit => {
-        const visitInvoices = invoices.filter(inv => inv.visit_id === visit.id)
-        const visitLabTests = labTests.filter(test => test.visit_id === visit.id)
+        const visitInvoices = invByVisit.get(visit.id) || []
+        const visitLabTests = labsByVisit.get(visit.id) || []
         if (visitInvoices.length === 0 && visitLabTests.length === 0) return null
 
         const consultationInvoices = visitInvoices.filter(isConsultationInvoice)
@@ -1068,6 +1082,8 @@ export default function Billing() {
 
   // "Paid" used to stamp the whole invoice as paid with no method, receipt or audit trail.
   // It now opens the payment screen so each shilling is recorded in the ledger.
+  useEffect(() => { setBillPage(0) }, [search, statusF, paymentF, dateF])
+
   function markPaid(inv) {
     if (!canTakePayment) {
       notifyWarning('Your role cannot record payments.')
@@ -1231,7 +1247,7 @@ export default function Billing() {
           ))}
         </div>
 
-        {visitGroups.length > 0 && (
+        {billView === 'bills' && visitGroups.length > 0 && (
           <div style={{ ...css.card, marginBottom: '18px', padding: '14px 16px' }}>
             <div style={{ marginBottom: '12px', fontWeight: 700 }}>Visit billing groups</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: '12px' }}>
@@ -1373,9 +1389,32 @@ export default function Billing() {
           </span>
         </div>
 
+        <div role="group" aria-label="Billing view" style={{ display: 'flex', gap: '6px', marginBottom: '10px' }}>
+          {[['patients', 'By patient'], ['bills', 'All bills']].map(([id, label]) => (
+            <button key={id} type="button" aria-pressed={billView === id} onClick={() => setBillView(id)}
+              style={{ ...css.btn, ...(billView === id ? css.btnPri : css.btnGhost), padding: '6px 14px' }}>{label}</button>
+          ))}
+        </div>
+
+        {billView === 'patients' ? (
+          <BillingByPatient
+            invoices={filtered}
+            patientsById={patientsById}
+            hospitalId={hospitalId}
+            formatKES={formatKES}
+            statusBadge={statusBadge}
+            lines={buildGenericServiceLines}
+            canTakePayment={canTakePayment}
+            onPay={markPaid}
+            onView={setViewInv}
+            onPrint={printInvoiceReceipt}
+            onItems={setDetailInv}
+            refreshKey={invoices}
+          />
+        ) : (
         <div style={css.card}>
           <div style={{ overflowX: 'auto' }}>
-            <table style={css.table}>
+            <table style={css.table} aria-label="All bills">
               <thead>
                 <tr>
                   {['Invoice #', 'Patient', 'Visit', 'Services', 'Amount', 'Paid', 'Balance', 'Payment', 'Status', 'Date', ''].map(h => (
@@ -1394,7 +1433,7 @@ export default function Billing() {
                 {!loading && filtered.length === 0 && (
                   <tr><td colSpan={11} style={{ ...css.td, textAlign: 'center', color: C.muted, padding: '40px' }}>No invoices found</td></tr>
                 )}
-                {!loading && filtered.map(inv => (
+                {!loading && filtered.slice(billPageNow * BILL_PAGE, billPageNow * BILL_PAGE + BILL_PAGE).map(inv => (
                   <tr key={inv.id}>
                     <td style={{ ...css.td, fontFamily: 'monospace', fontSize: '12px', color: C.sub }}>{inv.invoice_no}</td>
                     <td style={css.td}>
@@ -1405,7 +1444,7 @@ export default function Billing() {
                     <td style={{ ...css.td, maxWidth: '200px' }}>{renderServicesCell(inv)}</td>
                     <td style={{ ...css.td, fontWeight: 700 }}>{formatKES(inv.amount_kes || 0)}</td>
                     <td style={{ ...css.td, color: C.success, fontWeight: 600 }}>{formatKES(inv.paid_kes || 0)}</td>
-                    <td style={{ ...css.td, fontWeight: 700, color: (inv.balance_kes || 0) > 0 ? C.danger : C.success }}>{formatKES(inv.balance_kes || 0)}</td>
+                    <td style={{ ...css.td, fontWeight: 700, color: billPayer(inv) ? C.blue : (inv.balance_kes || 0) > 0 ? C.danger : C.success }}>{billPayer(inv) && Number(inv.balance_kes || 0) > 0 ? `Billed to ${billPayer(inv)}` : formatKES(inv.balance_kes || 0)}</td>
                     <td style={css.td}>{paymentBadge(inv.payment_method)}</td>
                     <td style={css.td}>{statusBadge(inv.status)}</td>
                     <td style={{ ...css.td, fontSize: '11px', color: C.sub }}>{inv.created_at ? new Date(inv.created_at).toLocaleDateString('en-KE') : '—'}</td>
@@ -1440,7 +1479,16 @@ export default function Billing() {
               </tbody>
             </table>
           </div>
+          {filtered.length > BILL_PAGE && (
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', padding: '8px 12px', borderTop: `1px solid ${C.border}`, fontSize: '12.5px', color: C.sub }}>
+              <span>{billPageNow * BILL_PAGE + 1}–{Math.min(filtered.length, (billPageNow + 1) * BILL_PAGE)} of {filtered.length} bills</span>
+              <button type="button" style={{ ...css.btn, ...css.btnGhost, padding: '5px 10px' }} disabled={!billPageNow} onClick={() => setBillPage(billPageNow - 1)}>‹ Previous</button>
+              <span>Page {billPageNow + 1} of {billPages}</span>
+              <button type="button" style={{ ...css.btn, ...css.btnGhost, padding: '5px 10px' }} disabled={billPageNow >= billPages - 1} onClick={() => setBillPage(billPageNow + 1)}>Next ›</button>
+            </div>
+          )}
         </div>
+        )}
       </div>
 
       {showModal && (

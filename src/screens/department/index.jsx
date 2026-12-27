@@ -33,7 +33,7 @@ import SpecialtyAssessment from '../consultation/SpecialtyAssessment'
 import { friendlyScheduleError } from '../../utils/scheduling'
 import HospitalWorkflowBoard from '../HospitalWorkflowBoard'
 import { HOSPITAL_WORKFLOW_MODULES } from '../hospitalWorkflowModules'
-import { isSelfPayMethod, unpaidInvoiceFields } from '../../utils/payments/invoices'
+import { unpaidInvoiceFields } from '../../utils/payments/invoices'
 import { notifyError, notifyFromLegacyAlert, notifyWarning } from '../../notifications'
 import { priceForPayer } from '../../utils/hospitalConfig'
 import SupportDesk from '../support/SupportDesk'
@@ -41,6 +41,8 @@ import RecordsDesk from '../support/RecordsDesk'
 import VisitorPasses from '../support/VisitorPasses'
 import { SUPPORT_DEPARTMENTS } from '../support/supportConfig'
 import { canonicalDepartmentName } from '../../utils/departmentNames'
+import { insurerFor, visitPayer } from '../../utils/payer'
+import PayModePicker from '../../components/PayModePicker'
 
 // ─────────────────────────────────────────────────────────────
 // DEPARTMENTS NOW STORED IN DATABASE
@@ -1193,11 +1195,11 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
         .maybeSingle()
 
       const { amount } = await priceForPayer(supabase, hospitalId, chargeCode, cc?.unit_price_kes || 0, {
-        paymentMethod: visit.admission_payment_method,
+        paymentMethod: visitPayer(visit, visit.patients),
         insurer: visit.patients?.insurer_name || visit.patients?.insurance,
       })
       const serviceLabel = cc?.name || `${department} Consultation`
-      const payMethod = visit.admission_payment_method || 'Cash'
+      const payMethod = visitPayer(visit, visit.patients)
 
       await supabase.from('invoices').insert({
         hospital_id: hospitalId,
@@ -1217,7 +1219,7 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
         })]),
         ...unpaidInvoiceFields(amount),
         payment_method: payMethod,
-        insurer: !isSelfPayMethod(payMethod) ? payMethod : null,
+        insurer: insurerFor(payMethod),
         notes: buildWorkflowInvoiceNote({
           source: SERVICE_SOURCES.CONSULTATION,
           sourceId: consultationId,
@@ -1413,6 +1415,8 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
             {visit.chief_complaint ? ` • ${visit.chief_complaint}` : ''}
           </div>
         </div>
+        {/* asked here: bills from this department go to this payer */}
+        <PayModePicker key={visit.id} visit={visit} patient={p} hospitalId={hospitalId} onChange={(value) => { visit.admission_payment_method = value }} />
         {completedLabs.length > 0 && (
           <div style={{ ...sp, background: '#E1F5EE', color: '#0F6E56', cursor: 'pointer' }} onClick={() => setTab('labs')}>
             {completedLabs.length} lab{completedLabs.length > 1 ? 's' : ''} ready

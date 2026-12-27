@@ -38,6 +38,7 @@ import LabSampleLabel from './laboratory/LabSampleLabel'
 import LabAnalyserInbox from './laboratory/LabAnalyserInbox'
 import { notifyError, notifySuccess, notifyWarning } from '../notifications'
 import { priceForPayer } from '../utils/hospitalConfig'
+import { insurerFor, visitPayer } from '../utils/payer'
 
 // ── Microbiology C&S tests that need antibiogram PDF upload instead of simple result entry ──
 function isCultureSensitivityTest(testType, category) {
@@ -535,15 +536,19 @@ export default function Laboratory() {
     if (hasLinkedLabInvoice(invoices, test)) return
 
     const cc = matchLabChargeCode(test.test_type)
+    // Who pays: the order's own payer, else the visit's (SHA, an insurer, cash) - never a cash bill for an insured patient
+    // (a "Pays by" change made at any desk is saved on the visit, so the visit wins)
+    let visitRow = null
+    if (test.visit_id) ({ data: visitRow } = await supabase.from('visits').select('*').eq('id', test.visit_id).maybeSingle())
+    let payMethod = visitRow?.admission_payment_method || test.payment_method || ''
+    payMethod = payMethod || visitPayer(visitRow, patientsById[test.patient_id])
     // Payer price list (SHA / insurer) overrides the base tariff when one is set in Settings
     const { amount } = cc?.code
-      ? await priceForPayer(supabase, hospitalId, cc.code, cc.unit_price_kes || 0, { paymentMethod: test.payment_method, insurer: test.insurer_name })
+      ? await priceForPayer(supabase, hospitalId, cc.code, cc.unit_price_kes || 0, { paymentMethod: payMethod, insurer: insurerFor(payMethod) || test.insurer_name })
       : { amount: 0 }
     // If no price match and amount is 0, still create a Pending invoice
     // so the billing desk can see and price it — don't silently drop it
     // A doctor's order is a bill, not a payment: the patient still has to pay at the cashier.
-    const payMethod = test.payment_method || 'Cash'
-    const isInsurance = !isSelfPayMethod(payMethod)
     const receiptNo = `INV-${Date.now().toString().slice(-6)}`
 
     await supabase.from('invoices').insert({
@@ -564,7 +569,7 @@ export default function Laboratory() {
       })]),
       ...unpaidInvoiceFields(amount),
       payment_method: payMethod,
-      insurer: isInsurance ? payMethod : null,
+      insurer: insurerFor(payMethod),
       notes: buildWorkflowInvoiceNote({
         source: SERVICE_SOURCES.LABORATORY,
         sourceId: test.id,
