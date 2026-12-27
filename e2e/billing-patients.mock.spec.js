@@ -87,7 +87,7 @@ test('pharmacy: an SHA patient is billed to SHA and stays open after approving',
   db.seed('visits', [{ id: 'v3', hospital_id: HOSPITAL_ID, patient_id: 'p2', status: 'Prescription', visit_number: 'V-3', payment_method: 'SHA', created_at: ago(0) }])
   db.seed('staff', [{ id: 's1', hospital_id: HOSPITAL_ID, full_name: 'Daniel Kiprotich', role: 'Pharmacist', department: 'Pharmacy', status: 'Active' }])
   db.seed('pharmacy_inventory', [{ id: 'i9', hospital_id: HOSPITAL_ID, drug_name: 'Insulin', generic_name: 'Insulin', quantity_in_stock: 20, selling_price: 900, is_active: true }])
-  db.seed('prescriptions', [{ id: 'rx9', hospital_id: HOSPITAL_ID, patient_id: 'p2', visit_id: 'v3', patient_name: 'Kevin Ouma Odhiambo', drug_name: 'Insulin', dosage: '10 units', frequency: 'Twice daily', duration: '30 days', quantity: 1, status: 'Pending', created_at: ago(0) }])
+  db.seed('prescriptions', [{ id: 'rx9', hospital_id: HOSPITAL_ID, patient_id: 'p2', visit_id: 'v3', patient_name: 'Kevin Ouma Odhiambo', drug_name: 'Insulin', dosage: '10 units', frequency: 'Twice daily', duration: '30 days', quantity: 1, status: 'Pending', created_at: ago(0), visits: { id: 'v3', admission_payment_method: 'SHA' } }])
   const posted = []
   page.on('request', (r) => { if (r.method() === 'POST' && /\/rest\/v1\/invoices/.test(r.url())) posted.push(r.postDataJSON()) })
   await db.install(page)

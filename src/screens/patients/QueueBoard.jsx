@@ -52,7 +52,7 @@ export default function QueueBoard({ visits, shown, filterStatus, setFilterStatu
   const emergencies = open.filter((v) => v.priority === 'Emergency')
   const avgWait = open.length ? Math.round(open.reduce((a, v) => a + waitMinutes(v, now), 0) / open.length) : 0
 
-  const payer = (v) => String(v.admission_payment_method || v.payment_method || v.patients?.insurer_name || v.patients?.insurance || (v.patients?.sha_member_no ? 'SHA' : '') || 'Cash')
+  const payer = (v) => String(v.admission_payment_method || v.payment_method || 'Cash')
   const chips = [
     ['all', `All ${shown.length}`, () => true],
     ['mine', 'Waiting for me', (v) => myStages.includes(v.status)],

@@ -3,7 +3,10 @@
 import { isSelfPayMethod } from './payments/invoices'
 
 export function visitPayer(visit, patient) {
-  const raw = String(visit?.admission_payment_method || visit?.payment_method || patient?.insurer || patient?.insurer_name || patient?.insurance || (patient?.sha_member_no ? 'SHA' : '') || '').trim()
+  // Only what was chosen for this visit (at registration or a "Pays by" desk). Having an SHA number or an
+  // insurer on file does not make every visit SHA: many members still pay cash. No choice yet = Cash.
+  void patient
+  const raw = String(visit?.admission_payment_method || visit?.payment_method || '').trim()
   if (!raw) return 'Cash'
   return /^sha\b/i.test(raw) ? 'SHA' : raw
 }

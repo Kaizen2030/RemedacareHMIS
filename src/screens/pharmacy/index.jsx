@@ -6,7 +6,7 @@ import { useHospital } from '../../context'
 import useStaff from '../../hooks/useStaff'
 import { resolveDrug, matchesDrugSearch, normalizeDrugText } from '../../utils/pharmacy'
 import { validatePrescriptionPpb } from '../../utils/ppbCatalogue'
-import { executeWithFallback, omitKeys } from '../../utils/dbCompat'
+import { executeWithFallback, omitKeys, writeSkippingMissingColumns } from '../../utils/dbCompat'
 import { broadcastAntibiogramUpdated, broadcastPrescriptionsChanged, broadcastStewardshipChanged, broadcastWorkflowChanged } from '../../utils/workflowEvents'
 import { buildWorkflowInvoiceNote, createServiceLine, parseWorkflowInvoiceNote, SERVICE_SOURCES, stringifyServiceLines } from '../../utils/workflowBilling'
 import { buildAmrInterventions, summarizeAmrInterventions } from '../../utils/hospitalSignals'
@@ -2541,9 +2541,9 @@ export default function Pharmacy() {
           item.pendingQuantity > 0 ? `Partial dispense completed. Pending balance: ${item.pendingQuantity}.` : '',
         ].filter(Boolean).join(' | ') || null,
       }
-      const { error: rxError } = await executeWithFallback(
-        () => supabase.from('prescriptions').update(releasePayload).eq('id', item.rx.id).eq('hospital_id', hospitalId),
-        async () => supabase.from('prescriptions').update(omitKeys(releasePayload, ['notes'])).eq('id', item.rx.id).eq('hospital_id', hospitalId),
+      const { error: rxError } = await writeSkippingMissingColumns(
+        (body) => supabase.from('prescriptions').update(body).eq('id', item.rx.id).eq('hospital_id', hospitalId),
+        releasePayload,
       )
 
       if (rxError) {
@@ -2576,9 +2576,9 @@ export default function Pharmacy() {
           notes: `Pending balance created after partial dispense from prescription ${item.rx.id}.`,
           created_at: soldAt,
         }
-        const { error: cloneError } = await executeWithFallback(
-          () => supabase.from('prescriptions').insert(clonePayload),
-          async () => supabase.from('prescriptions').insert(omitKeys(clonePayload, ['generic_name', 'route', 'prn', 'notes'])),
+        const { error: cloneError } = await writeSkippingMissingColumns(
+          (body) => supabase.from('prescriptions').insert(body),
+          clonePayload,
         )
         if (cloneError) {
           console.warn('Could not create pending balance prescription', cloneError)
