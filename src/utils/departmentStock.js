@@ -6,6 +6,7 @@ const num = (v) => Number(v || 0)
 
 export function stockError(e) {
   const m = e?.message || String(e || '')
+  if (/permission denied for function/i.test(m)) return 'Drug stock cannot be read yet. Run docs/sql/59_fix_drug_stock_access.sql in Supabase once.'
   if (/does not exist|schema cache|Could not find/i.test(m)) return 'Not installed yet. Run docs/sql/56_department_stock.sql in Supabase.'
   if (/row-level|permission denied/i.test(m)) return 'You do not have permission for that.'
   return m

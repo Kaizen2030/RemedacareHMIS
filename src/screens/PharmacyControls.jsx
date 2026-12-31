@@ -51,6 +51,7 @@ export default function PharmacyControls() {
   const loadPlaces = useCallback(async () => {
     if (!hospitalId) return
     const { data, error } = await supabase.from('stock_locations').select('*').eq('hospital_id', hospitalId).eq('active', true).order('name')
+    if (error && !/does not exist|schema cache|Could not find|relation/i.test(error.message || '')) setErr(friendly(error))
     setPlaces(error ? null : data || []); setReady(true)
   }, [hospitalId])
   useEffect(() => { void loadPlaces() }, [loadPlaces])

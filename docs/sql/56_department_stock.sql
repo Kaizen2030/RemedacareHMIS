@@ -834,7 +834,7 @@ drop policy if exists stock_locations_read on public.stock_locations;
 drop policy if exists stock_locations_add on public.stock_locations;
 drop policy if exists stock_locations_change on public.stock_locations;
 drop policy if exists ward_stock_batches_read on public.ward_stock_batches;
-create policy stock_locations_read on public.stock_locations for select to authenticated using (public.stock_can_access(hospital_id) or public.pay_access_level(hospital_id, auth.uid()) = 'manage');
+create policy stock_locations_read on public.stock_locations for select to authenticated using (public.stock_can_access(hospital_id) or public.pharm_is_staff(hospital_id));   -- see 20270106000000_stock_read_access.sql
 create policy stock_locations_add on public.stock_locations for insert to authenticated with check (public.pharm_is_staff(hospital_id));
 create policy stock_locations_change on public.stock_locations for update to authenticated using (public.pharm_is_staff(hospital_id)) with check (public.pharm_is_staff(hospital_id));
 create policy ward_stock_batches_read on public.ward_stock_batches for select to authenticated using (public.stock_can_access(hospital_id));

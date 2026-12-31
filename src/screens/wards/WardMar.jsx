@@ -48,6 +48,8 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
   const [prn, setPrn] = useState({ rxId: '', witness: '', notes: '' })
   const [stock, setStock] = useState([])
   const [take, setTake] = useState({ id: '', qty: '1' })
+  const [given, setGiven] = useState([])       // every dose given this stay
+  const [fromStock, setFromStock] = useState([]) // drugs given straight from department stock (emergency, theatre...)
 
   const loadStock = useCallback(async () => {
     if (!wardName) return
@@ -80,10 +82,18 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
       .gte('scheduled_at', new Date(Date.now() - 24 * 3600e3).toISOString()).order('scheduled_at')
     if (e) setError(e.message)
     setDoses(data || [])
+    const [g, w] = await Promise.all([
+      supabase.from('mar_doses').select('prescription_id, drug_name, administered_at, administered_by_name, status').eq('visit_id', visitId).eq('status', 'given').order('administered_at', { ascending: false }).limit(300),
+      supabase.from('ward_stock_moves').select('id, quantity, created_at, performed_by_name, reversed_by, ward_stock_id, ward_stock(drug_name, ward)').eq('visit_id', visitId).eq('kind', 'use').order('created_at', { ascending: false }).limit(100),
+    ])
+    setGiven(g.data || [])
+    setFromStock((w.data || []).filter((m) => !m.reversed_by))
   }, [visitId])
   useEffect(() => { void load() }, [load])
 
-  const prnRx = useMemo(() => prescriptions.filter((rx) => /as needed|prn|when required|sos/i.test(rx.frequency || '') && !['Rejected', 'Cancelled'].includes(rx.status)), [prescriptions])
+  // given when needed: PRN, and orders with no timed doses on the chart (stat, once, drips, infusions)
+  const prnRx = useMemo(() => prescriptions.filter((rx) => !['Rejected', 'Cancelled', 'Stopped', 'Draft'].includes(rx.status)
+    && (isPrn(rx) || !doses.some((d) => String(d.prescription_id) === String(rx.id)))), [prescriptions, doses])
   const counts = useMemo(() => doses.reduce((acc, d) => { const st = effectiveStatus(d); acc[st] = (acc[st] || 0) + 1; return acc }, {}), [doses])
 
   async function sign() {
@@ -119,9 +129,9 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
     if (takeProblem()) { setError(takeProblem()); return }
     setBusy(true); setError('')
     const now = new Date().toISOString()
-    const { error: e, offlineQueued } = await performSyncableAction(supabase, { table: 'mar_doses', operation: 'insert', label: `${rx.drug_name} PRN — given`,
+    const { error: e, offlineQueued } = await performSyncableAction(supabase, { table: 'mar_doses', operation: 'insert', label: `${rx.drug_name} ${isPrn(rx) ? 'PRN' : 'dose'} — given`,
       payload: { hospital_id: hospitalId, visit_id: visitId, patient_id: patientId, prescription_id: String(rx.id), drug_name: rx.drug_name,
-        dose: rx.dosage || null, route: rx.route || null, prn: true, scheduled_at: now, administered_at: now, status: 'given', witness: prn.witness.trim() || null, notes: prn.notes.trim() || null } })
+        dose: rx.dosage || null, route: rx.route || null, prn: isPrn(rx), scheduled_at: now, administered_at: now, status: 'given', witness: prn.witness.trim() || null, notes: prn.notes.trim() || null } })
     setBusy(false)
     if (e) { setError(e.message); return }
     setPrn({ rxId: '', witness: '', notes: '' })
@@ -196,7 +206,7 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
 
       {prnRx.length > 0 && (
         <div style={{ borderTop: '1px solid #EAECF0', marginTop: 12, paddingTop: 10 }}>
-          <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>As-needed (PRN) dose</div>
+          <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>Give now (PRN, stat, drip or infusion)</div>
           <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr auto', gap: 6, alignItems: 'end' }}>
             <select aria-label="PRN drug" style={input} value={prn.rxId} onChange={(e) => { const rxId = e.target.value; setAction(null); suggestTake(prnRx.find((r) => String(r.id) === rxId)?.drug_name, rxId); setPrn((x) => ({ ...x, rxId })) }}>
               <option value="">Choose drug</option>{prnRx.map((rx) => <option key={rx.id} value={rx.id}>{rx.drug_name} {rx.dosage || ''}</option>)}
@@ -208,6 +218,40 @@ export default function WardMar({ hospitalId, visitId, patientId, prescriptions 
           {prn.rxId && <StockPick rows={stock} drug={prnRx.find((r) => String(r.id) === String(prn.rxId))?.drug_name} value={take.id} qty={take.qty} input={input} onChange={(id, qty) => setTake({ id, qty })} />}
         </div>
       )}
+
+      <div style={{ borderTop: '1px solid #EAECF0', marginTop: 12, paddingTop: 10 }}>
+        <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6 }}>Drugs this stay ({prescriptions.length + fromStock.length})</div>
+        {!prescriptions.length && !fromStock.length && <div style={{ color: '#667085', fontSize: 12 }}>No drugs ordered or given yet.</div>}
+        {prescriptions.map((rx) => {
+          const last = given.find((g) => String(g.prescription_id) === String(rx.id))
+          const times = given.filter((g) => String(g.prescription_id) === String(rx.id)).length
+          return (
+            <div key={rx.id} style={{ fontSize: 12, padding: '6px 0', borderBottom: '1px solid #F2F4F7' }}>
+              <strong>{rx.drug_name}</strong> {[rx.dosage, rx.route, rx.frequency, rx.duration].filter(Boolean).join(' · ')}
+              <div style={{ color: '#667085', fontSize: 11 }}>
+                {rxState(rx)} · ordered {rx.created_at ? `${day(rx.created_at)} ${time(rx.created_at)}` : '—'}{rx.prescribed_by ? ` by ${rx.prescribed_by}` : ''}
+                {last ? ` · given ${times}× (last ${day(last.administered_at)} ${time(last.administered_at)}${last.administered_by_name ? `, ${last.administered_by_name}` : ''})` : ' · not given on the ward yet'}
+              </div>
+            </div>
+          )
+        })}
+        {fromStock.map((m) => (
+          <div key={m.id} style={{ fontSize: 12, padding: '6px 0', borderBottom: '1px solid #F2F4F7' }}>
+            <strong>{m.ward_stock?.drug_name || 'Drug'}</strong> × {Number(m.quantity)}
+            <div style={{ color: '#667085', fontSize: 11 }}>Given from {m.ward_stock?.ward || 'department'} stock · {day(m.created_at)} {time(m.created_at)}{m.performed_by_name ? ` · ${m.performed_by_name}` : ''}</div>
+          </div>
+        ))}
+      </div>
     </section>
   )
+}
+
+const isPrn = (rx) => /as needed|prn|when required|sos/i.test(rx?.frequency || '')
+/** Where the order is with the pharmacy. */
+function rxState(rx) {
+  const st = rx.status || 'Pending'
+  if (st === 'Released' || st === 'Dispensed') return 'Dispensed by pharmacy'
+  if (st === 'Approved') return 'Approved, waiting to be dispensed'
+  if (st === 'Pending') return 'Waiting for pharmacy'
+  return st
 }

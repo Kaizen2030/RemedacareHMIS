@@ -15,7 +15,7 @@ const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').
 
 export default function DepartmentDrugs({ hospitalId, department, type, userRole, active, onCount, navigate }) {
   const [places, setPlaces] = useState(undefined)     // undefined loading, null not installed / not allowed
-  const [denied, setDenied] = useState(false)
+  const [denied, setDenied] = useState('')
   const [meds, setMeds] = useState([])
   const [me, setMe] = useState(null)
   const [isPharm, setIsPharm] = useState(false)
@@ -27,7 +27,7 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
 
   const loadPlaces = useCallback(async () => {
     const { data, error } = await supabase.from('stock_locations').select('*').eq('hospital_id', hospitalId).eq('active', true).order('name')
-    if (error) { setDenied(!/does not exist|schema cache|relation/i.test(error.message || '')); setPlaces(null); return }
+    if (error) { setDenied(/does not exist|schema cache|relation/i.test(error.message || '') ? '' : stockError(error)); setPlaces(null); return }
     setPlaces(data || [])
   }, [hospitalId])
 
@@ -59,7 +59,7 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
 
   if (!active) return null
   if (places === undefined) return <div style={{ ...s.card, ...s.sub }} role="status">Loading drugs…</div>
-  if (places === null) return <div style={{ ...s.card, ...s.sub }}>{denied ? 'Drug stock is for clinical and pharmacy staff.' : 'Department stock is not installed yet. Run docs/sql/56_department_stock.sql in Supabase.'}</div>
+  if (places === null) return <div style={{ ...s.card, ...s.sub }}>{denied ? (/permission for that/.test(denied) ? 'Drug stock is for clinical, pharmacy and admin staff.' : denied) : 'Department stock is not installed yet. Run docs/sql/56_department_stock.sql in Supabase.'}</div>
 
   // its own shelf, or else the pharmacy that serves this department (Emergency Medicine -> Emergency pharmacy)
   const named = places.find((p) => same(p.name, department))
@@ -105,6 +105,7 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
         </div>
         {!named && <span style={s.sub}>Your pharmacy: <b style={{ color: C.text }}>{own.name}</b> ·</span>}
         <span style={s.sub}>Supplied by <b style={{ color: C.text }}>{supplier}</b></span>
+        {isPharm && own.kind === 'satellite' && <button type="button" style={{ ...s.btn, ...s.ghost, padding: '5px 10px' }} onClick={() => { try { localStorage.setItem('remedacare.pharmacy.station', own.name) } catch { /* private mode */ } navigate?.('/pharmacy') }}>Patient orders to dispense</button>}
         {waiting > 0 && view === 'stock' && <Chip tone="blue">{waiting} on the way</Chip>}
       </div>
       {view === 'stock' ? <StockTab {...ctx} fixedPlace={own.name} /> : <RequestsTab {...ctx} onlyPlace={own.name} onChanged={() => setTick((t) => t + 1)} />}
