@@ -59,3 +59,17 @@ describe('standard drug lists', () => {
     expect(short).toEqual(['Insulin'])
   })
 })
+
+describe('setting up a hospital', () => {
+  it('a pharmacy for each service and each ward, department stock for theatre and others', async () => {
+    const { setupPlan } = await import('./pharmacyLists')
+    const plan = setupPlan(['ICU', 'Surgical Ward', 'surgical ward', ''])
+    const by = Object.fromEntries(plan.map((p) => [p.name, p]))
+    expect(by['Emergency pharmacy'].departments).toContain('Emergency')
+    expect(by.ICU).toEqual({ name: 'ICU', kind: 'satellite', departments: ['ICU'] })
+    expect(by['Surgical Ward'].kind).toBe('satellite')
+    expect(plan.filter((p) => p.name.toLowerCase() === 'surgical ward')).toHaveLength(1)
+    expect(by['ICU / HDU']).toBeUndefined()
+    expect(by.Theatre.kind).toBe('department')
+  })
+})

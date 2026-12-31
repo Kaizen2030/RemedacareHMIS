@@ -47,16 +47,27 @@ export function flowCsv(rows = []) {
   return [FLOW_COLUMNS.map(([, l]) => l), ...rows.map((r) => FLOW_COLUMNS.map(([k]) => r[k]))].map((l) => l.map(cell).join(',')).join('\r\n')
 }
 
-/** Does this satellite pharmacy serve the patient? With no departments chosen it serves everyone. */
+/**
+ * Does this satellite pharmacy serve the patient? With no departments chosen it serves everyone.
+ * In a bed: the pharmacy of their ward (or one serving every inpatient). Not in a bed yet (casualty, OPD, waiting for a
+ * bed): the pharmacy of the department they are in, so an emergency patient is served by casualty until moved.
+ */
 export function servesGroup(place, group, labelOf) {
   const list = place?.departments || []
   if (!list.length) return true
   const ward = String(group.ward || '').trim().toLowerCase()
+  const inBed = Boolean(ward && group.bedNo)
   return list.some((d) => {
     const name = String(d).trim().toLowerCase()
-    if (name === 'inpatient') return Boolean(ward)
-    return (ward && ward === name) || labelOf(d).toLowerCase() === String(group.requestingDepartment || '').toLowerCase()
+    if (inBed) return name === 'inpatient' || ward === name
+    return name !== 'inpatient' && labelOf(d).toLowerCase() === String(group.requestingDepartment || '').toLowerCase()
   })
+}
+
+/** The one pharmacy nearest the patient: their own ward or department before a pharmacy that serves everyone. */
+export function nearestPharmacy(places = [], group, labelOf) {
+  const own = places.filter((p) => (p.departments || []).length && servesGroup(p, group, labelOf))
+  return own.find((p) => !(p.departments || []).some((d) => String(d).toLowerCase() === 'inpatient')) || own[0] || null
 }
 
 /** The pharmacy's stock list as seen from a satellite: same items and prices, the satellite's own quantities. */

@@ -111,7 +111,7 @@ export default function WardBedGrid({
               <div key={request.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', border: '1px solid #E6ECE8', borderRadius: 8, padding: 9 }}>
                 <div style={{ minWidth: 0 }}>
                   <strong style={{ fontSize: 12 }}>{request.patients?.full_name || request.patient_name || 'Patient awaiting bed'}</strong>
-                  <div style={{ fontSize: 11, color: '#667085', marginTop: 3 }}>{request.priority || 'Routine'} · {request.admission_type || 'Elective'}</div>
+                  <div style={{ fontSize: 11, color: '#667085', marginTop: 3 }}>{[request.priority || 'Routine', request.admission_type || 'Elective', request.requested_ward, request.admitting_department].filter(Boolean).join(' · ')}</div>
                 </div>
                 <button type="button" style={{ ...styles.pageBtn, ...(!selectedBedIsAvailable || !canAdmitPatient ? styles.btnDisabled : {}) }} disabled={!selectedBedIsAvailable || !canAdmitPatient} onClick={() => onQuickAdmit(request)}>Admit</button>
               </div>

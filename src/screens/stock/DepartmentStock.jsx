@@ -11,7 +11,7 @@ import { C, Chip, s } from '../ncd/ui'
 import { PHARMACY_PLACES } from '../../data/hospitalWorkforce'
 import { BILL_LABEL, MAIN, MOVE_LABEL, expiryState, flowCsv, flowTotals, missingOf, stockError } from '../../utils/departmentStock'
 import PlaceDrugList, { addStandardList, fillFromMain, mainStockOf } from './PlaceDrugList'
-import { listKeyFor, PHARMACY_LISTS } from '../../data/pharmacyLists'
+import { listKeyFor, PHARMACY_LISTS, setupPlan } from '../../data/pharmacyLists'
 
 const hm = (v) => (v ? new Date(v).toLocaleString('en-KE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—')
 const dmy = (v) => new Date(v).toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -463,6 +463,26 @@ export function PlacesTab({ hospitalId, places, wards, meds = [], myName, setErr
     }
     setBusy(''); setReport({ title: 'Drug lists added', lines, missing: [...missing] })
   }
+  // One click: every pharmacy, ward pharmacy and department this hospital needs, each with its drug list
+  async function setUpHospital() {
+    if (!window.confirm('Add the pharmacies for Outpatient, Emergency, Maternity, Paediatrics and Inpatient, one on every ward, and stock for Theatre and other departments, each with its drug list?')) return
+    setErr(''); setReport(null); setBusy('setup')
+    const all = [...places, ...closed]
+    const lines = [], missing = new Set()
+    for (const p of setupPlan(wards)) {
+      const had = all.find((x) => x.name.toLowerCase() === p.name.toLowerCase())
+      const { error } = had
+        ? await supabase.from('stock_locations').update({ kind: p.kind, departments: p.departments, active: true }).eq('id', had.id)
+        : await supabase.from('stock_locations').insert({ hospital_id: hospitalId, ...p })
+      if (error) { setBusy(''); setErr(`${p.name}: ${stockError(error)}`); return }
+      const r = await addStandardList(hospitalId, had?.name || p.name, meds)
+      if (r.error) { setBusy(''); setErr(`${p.name}: ${stockError(r.error)}`); return }
+      lines.push(`${had?.name || p.name}: ${r.added} drugs`)
+      r.missing.forEach((m) => missing.add(m))
+    }
+    setBusy(''); reload()
+    setReport({ title: `Set up: ${lines.length} places. Next: Fill up all places, then post a pharmacist to each pharmacy.`, lines, missing: [...missing] })
+  }
   async function fillAll() {
     if (!window.confirm(`Send stock from ${MAIN} to all ${places.length} places, up to each drug list?`)) return
     setErr(''); setReport(null); setBusy('fill')
@@ -493,10 +513,11 @@ export function PlacesTab({ hospitalId, places, wards, meds = [], myName, setErr
   const picks = (list, onChange) => <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>{serve.map((d) => { const on = list.includes(d); return <button key={d} type="button" aria-pressed={on} onClick={() => onChange(on ? list.filter((x) => x !== d) : [...list, d])} style={{ ...ghost, ...(on ? { background: C.primaryL, color: C.primary, borderColor: C.primary } : {}) }}>{d}</button> })}</div>
   return (
     <div>
-      {places.length > 0 && <div style={{ ...s.card, marginBottom: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span style={{ flex: '1 1 240px' }}><b>Drugs for every place</b><div style={s.sub}>Each place gets the standard list for its kind (emergency, ICU, maternity, theatre, wards…). Change it later under Stock → Drug list.</div></span>
-        <button type="button" style={{ ...s.btn, ...s.pri }} disabled={!!busy} onClick={listsForAll}>{busy === 'lists' ? 'Adding…' : 'Add standard lists'}</button>
-        <button type="button" style={{ ...s.btn, ...s.ghost }} disabled={!!busy} onClick={fillAll}>{busy === 'fill' ? 'Sending…' : 'Fill up all places'}</button>
+      {<div style={{ ...s.card, marginBottom: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ flex: '1 1 240px' }}><b>Pharmacies and drugs for this hospital</b><div style={s.sub}>Each place gets the standard list for its kind (emergency, ICU, maternity, theatre, wards…). Change it later under Stock → Drug list.</div></span>
+        <button type="button" style={{ ...s.btn, ...s.pri }} disabled={!!busy} onClick={setUpHospital}>{busy === 'setup' ? 'Setting up…' : 'Set up this hospital'}</button>
+        {places.length > 0 && <button type="button" style={{ ...s.btn, ...s.ghost }} disabled={!!busy} onClick={listsForAll}>{busy === 'lists' ? 'Adding…' : 'Add standard lists'}</button>}
+        {places.length > 0 && <button type="button" style={{ ...s.btn, ...s.ghost }} disabled={!!busy} onClick={fillAll}>{busy === 'fill' ? 'Sending…' : 'Fill up all places'}</button>}
         {report && <div role="status" style={{ ...s.ok, flex: '1 1 100%', marginBottom: 0 }}>{report.title}
           <div style={{ fontWeight: 400, marginTop: 4 }}>{report.lines.join(' · ')}</div>
           {report.missing?.length > 0 && <div style={{ fontWeight: 400, color: C.sub, marginTop: 4 }}>Not in Drug Inventory yet ({report.missing.length}): {report.missing.slice(0, 12).join(', ')}{report.missing.length > 12 ? '…' : ''}</div>}

@@ -21,6 +21,18 @@ import { finalizeRunningBill, isRunningBill, patientOwes } from '../utils/visitC
 import HistoryLog from '../components/HistoryLog'
 import { writeSkippingMissingColumns } from '../utils/dbCompat'
 
+/** Bed requests plus every visit the doctor admitted that has no request and no bed yet, at the ward the doctor chose. */
+export function withWaitingVisits(requests = [], visits = [], wards = [], admissions = []) {
+ const has = new Set([...requests.map((r) => r.visit_id), ...admissions.filter((a) => a.status === 'Active').map((a) => a.visit_id)].filter(Boolean).map(String))
+ const wardId = (name) => wards.find((w) => String(w.name || '').trim().toLowerCase() === String(name || '').trim().toLowerCase())?.id || null
+ const waiting = visits.filter((v) => v.status === 'Admission Requested' && !has.has(String(v.id))).map((v) => ({
+  id: `visit:${v.id}`, patient_id: v.patient_id, visit_id: v.id, patients: v.patients || null, visits: v, patient_name: v.patients?.full_name || v.patient_name || '',
+  admission_type: /emerg|casualt/i.test(`${v.visit_type || ''} ${v.speciality || ''}`) ? 'Emergency' : 'Elective', priority: /emerg|casualt/i.test(`${v.visit_type || ''} ${v.speciality || ''}`) ? 'Urgent' : 'Routine',
+  admitting_department: v.speciality || '', referring_doctor: v.assigned_doctor_name || '', requested_ward: v.ward || '', requested_ward_id: wardId(v.ward), status: 'Pending', created_at: v.updated_at || v.created_at,
+ }))
+ return [...waiting, ...requests]
+}
+
 const WARD_TYPES = ['General', 'ICU', 'Maternity', 'Paediatrics', 'Surgical', 'Cardiac', 'Orthopaedic', 'Oncology', 'Emergency', 'Psychiatric', 'Private', 'Radiology', 'Dental', 'Cardiology', 'Eye', 'Mental Health', 'Physiotherapy', 'Nutrition', 'Community Health']
 const WARD_ICONS = { ICU: 'ICU', Maternity: 'MAT', General: 'GEN', Paediatrics: 'PEDS', Surgical: 'SURG', Cardiac: 'CARD', Orthopaedic: 'ORTHO', Oncology: 'ONC', Emergency: 'ER', Psychiatric: 'MH', Private: 'PVT', Radiology: 'RAD', Dental: 'DENT', Cardiology: 'CARD', Eye: 'EYE', 'Mental Health': 'MH', Physiotherapy: 'PT', Nutrition: 'NUT', 'Community Health': 'CH' }
 const BED_COLORS = {
@@ -271,9 +283,11 @@ export default function Wards() {
   supabase.from('admissions').select('*').eq('hospital_id', hospitalId).limit(500),
   supabase.from('ward_bed_requests').select('*, patients(*)').eq('hospital_id', hospitalId).order('created_at', { ascending: false }).limit(200),
    supabase.from('ward_round_notes').select('*').eq('hospital_id', hospitalId).order('note_date', { ascending: false }).limit(500),
+   // patients the doctor admitted (consultation → Admit), waiting for a bed
+   supabase.from('visits').select('*, patients(*)').eq('hospital_id', hospitalId).eq('status', 'Admission Requested').limit(200),
   ])
   const responses = results.map(result => result.status === 'fulfilled' ? result.value : { data: null, error: result.reason })
-  const [wardResult, bedResult, transferResult, admissionResult, requestResult, roundResult] = responses
+  const [wardResult, bedResult, transferResult, admissionResult, requestResult, roundResult, waitingResult] = responses
   const requiredError = wardResult.error || bedResult.error
   if (requiredError) {
    setLoadError(`Ward and bed data could not be fully loaded: ${requiredError.message || 'Database request failed.'}`)
@@ -289,7 +303,7 @@ export default function Wards() {
    const rightDate = new Date(right.admission_date || right.created_at || 0).getTime()
    return rightDate - leftDate
   }))
-  setBedRequests(requestResult.data || [])
+  setBedRequests(withWaitingVisits(requestResult.data || [], waitingResult?.data || [], wardResult.data || [], admissionResult.data || []))
   setWardRounds(roundResult.data || [])
  } catch (error) {
   setLoadError(`Ward data could not be loaded: ${error?.message || 'Database request failed.'}`)
@@ -867,7 +881,7 @@ async function handleDischarge() {
    admissionMutation,
   ])
   if (admitForm.request_id) {
-   await supabase.from('ward_bed_requests').update({ status: 'Admitted', resolved_at: nowIso }).eq('id', admitForm.request_id)
+   if (!String(admitForm.request_id).startsWith('visit:')) await supabase.from('ward_bed_requests').update({ status: 'Admitted', resolved_at: nowIso }).eq('id', admitForm.request_id)
   }
   // the visit is now inpatient: drugs, labs and bed-days go onto its running bill
   await writeSkippingMissingColumns((body) => supabase.from('visits').update(body).eq('id', admitForm.visit_id).eq('hospital_id', hospitalId),

@@ -367,6 +367,17 @@ export default function ConsultationForm({
         </div>
       )}
 
+      {form.disposition?.includes('Admit') && (
+        <div style={{ ...styles.formGroup, marginBottom: 16 }}>
+          <label style={styles.label} htmlFor="consult-admit-ward">Admit to ward</label>
+          <select id="consult-admit-ward" style={styles.input} value={form.admit_ward || ''} onChange={e => setForm({ ...form, admit_ward: e.target.value })}>
+            <option value="">-- Choose the ward --</option>
+            {(wardsList.length ? wardsList.map(w => w.name) : ['General Ward', 'Maternity Ward', 'Paediatric Ward', 'ICU / HDU', 'Surgical Ward', 'Private Ward']).map(w => <option key={w} value={w}>{w}</option>)}
+          </select>
+          <div style={{ fontSize: 11, color: '#667085', marginTop: 4 }}>The ward sees the patient waiting for a bed. Until then their drugs come from this department's pharmacy.</div>
+        </div>
+      )}
+
       {form.disposition?.includes('Refer') && (
         <div style={{ background: '#EAF5EF', border: '1.5px solid #B4E5D0', borderRadius: 12, padding: '16px', marginBottom: 16 }}>
           <div style={{ fontWeight: 700, fontSize: 13, color: '#7B5EA7', marginBottom: 12 }}>↗ Referral Details</div>

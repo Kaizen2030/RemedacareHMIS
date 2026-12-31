@@ -51,3 +51,20 @@ test('fill up sends what is missing, never more than the main pharmacy has', asy
   expect(sent).toEqual(expect.objectContaining({ p_from: 'Main pharmacy', p_to: 'Emergency pharmacy', p_lines: [{ inventory_id: 'i1', quantity: 20 }, { inventory_id: 'i2', quantity: 3 }] }))
   await expect(page.getByText('Main pharmacy is short of: Actrapid 100IU/ml')).toBeVisible()
 })
+
+test('set up this hospital: pharmacies for each service and each ward', async ({ page }) => {
+  const db = setup()
+  db.seed('wards', [{ id: 'w1', hospital_id: HOSPITAL_ID, name: 'ICU' }, { id: 'w2', hospital_id: HOSPITAL_ID, name: 'Surgical Ward' }])
+  await db.install(page)
+  const added = []
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/rest/v1/stock_locations')) added.push(r.postDataJSON()) })
+  page.on('dialog', (d) => d.accept())
+  await page.goto('/#/pharmacy-controls')
+  await page.getByRole('tab', { name: 'Pharmacies & places' }).click()
+  await page.getByRole('button', { name: 'Set up this hospital' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Set up:' })).toBeVisible()
+  const names = added.flat().map((p) => p.name)
+  expect(names).toEqual(expect.arrayContaining(['Outpatient pharmacy', 'Maternity pharmacy', 'ICU', 'Surgical Ward', 'Theatre']))
+  expect(names).not.toContain('Emergency pharmacy')   // already there: changed, not added twice
+  expect(added.flat().find((p) => p.name === 'ICU')).toEqual(expect.objectContaining({ kind: 'satellite', departments: ['ICU'] }))
+})

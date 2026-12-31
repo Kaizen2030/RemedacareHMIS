@@ -30,7 +30,7 @@ import { loadHospitalInteractions, pharmacyCdsAlerts, runCds } from '../../utils
 import { notifyError, notifyFromLegacyAlert, notifyInfo, notifySuccess, notifyWarning } from '../../notifications'
 import { openConfirmDialog } from '../../confirmDialog'
 import { controlledShortfalls, fefoIssue, recordControlledIssues, satelliteDispense } from '../../utils/pharmacyDispense'
-import { MAIN, satelliteInventory, servesGroup } from '../../utils/departmentStock'
+import { MAIN, nearestPharmacy, satelliteInventory, servesGroup } from '../../utils/departmentStock'
 
 // Ward medicines and the full prescription list, opened inside Pharmacy so the pharmacist works in one screen.
 const Prescriptions = lazy(() => import('../Prescriptions'))
@@ -1093,7 +1093,7 @@ function PatientGroupCard({
               {group.visitType && <span>{group.visitType}</span>}
               {group.doctor && <span>{drName(group.doctor)}</span>}
               <span>Requested by {group.requestingDepartment || getRequestingDepartmentLabel(group.speciality)}</span>
-              {(group.ward || group.bedNo) && <span>{group.ward || 'Ward'}{group.bedNo ? ` / ${group.bedNo}` : ''}</span>}
+              {(group.ward || group.bedNo) && <span>{group.bedNo ? `${group.ward || 'Ward'} / bed ${group.bedNo}` : `Waiting for a bed in ${group.ward}`}</span>}
               {group.servedBy && <span style={{ fontWeight: 700 }}>{group.servedBy}</span>}
               {latestDate > 0 && <span>{new Date(latestDate).toLocaleString('en-KE')}</span>}
             </div>
@@ -1800,7 +1800,7 @@ export default function Pharmacy() {
     if (station) return allGroups.filter(group => servesGroup(station, group, getRequestingDepartmentLabel))
     const own = satellites.filter(place => (place.departments || []).length)
     if (!own.length) return allGroups
-    return allGroups.map(group => ({ ...group, servedBy: own.find(place => servesGroup(place, group, getRequestingDepartmentLabel))?.name || '' }))
+    return allGroups.map(group => ({ ...group, servedBy: nearestPharmacy(own, group, getRequestingDepartmentLabel)?.name || '' }))
   }, [allGroups, station, satellites])
 
   const pharmacyDepartments = useMemo(

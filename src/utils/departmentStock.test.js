@@ -15,7 +15,13 @@ describe('department stock', () => {
     const label = (d) => `${d} Pharmacy`
     expect(servesGroup({ departments: ['Maternity'] }, { requestingDepartment: 'Maternity Pharmacy' }, label)).toBe(true)
     expect(servesGroup({ departments: ['Maternity'] }, { requestingDepartment: 'Outpatient Pharmacy' }, label)).toBe(false)
-    expect(servesGroup({ departments: ['Inpatient'] }, { requestingDepartment: 'Outpatient Pharmacy', ward: 'Ward 2' }, label)).toBe(true)
+    expect(servesGroup({ departments: ['Inpatient'] }, { requestingDepartment: 'Outpatient Pharmacy', ward: 'Ward 2', bedNo: 'B1' }, label)).toBe(true)
+    // waiting for an ICU bed in casualty: casualty serves; once in the bed, ICU does
+    const kevin = { requestingDepartment: 'Emergency Pharmacy', ward: 'ICU' }
+    expect(servesGroup({ departments: ['Emergency'] }, kevin, label)).toBe(true)
+    expect(servesGroup({ departments: ['ICU'] }, kevin, label)).toBe(false)
+    expect(servesGroup({ departments: ['ICU'] }, { ...kevin, bedNo: '3' }, label)).toBe(true)
+    expect(servesGroup({ departments: ['Emergency'] }, { ...kevin, bedNo: '3' }, label)).toBe(false)
     expect(servesGroup({ departments: [] }, {}, label)).toBe(true)
   })
   it('the download cannot run a formula', () => {

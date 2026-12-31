@@ -132,6 +132,7 @@ export default function Consultation() {
   refer_to: '',
   refer_department: '',
   refer_ward: '',
+  admit_ward: '',
   referral_reason: '',
   follow_up_date: '',
   doctor_name: '',
@@ -524,6 +525,7 @@ async function selectVisit(visit) {
    refer_to: '',
    refer_department: '',
    refer_ward: '',
+   admit_ward: '',
    referral_reason: '',
    follow_up_date: '',
    doctor_name: visit.assigned_doctor_name || '',
@@ -1274,6 +1276,7 @@ async function handleSave() {
     assigned_doctor_name: isRefer ? (form.refer_to || form.doctor_name) : form.doctor_name,
     doctor_notes: form.diagnosis,
     ...(isRefer && form.refer_ward ? { ward: form.refer_ward } : {}),
+    ...(isAdmit && form.admit_ward && !['Admitted', 'In Ward', 'Ward'].includes(selected?.status) ? { ward: form.admit_ward } : {}),
     ...(validLabs.length > 0 ? { lab_requested: true } : {}),
    }).eq('id', selected.id).eq('hospital_id', hospitalId)
 

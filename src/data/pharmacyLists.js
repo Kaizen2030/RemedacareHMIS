@@ -465,3 +465,28 @@ export function fillLines(rows = [], mainStock = {}) {
   }
   return { send, short }
 }
+
+/**
+ * Places a hospital starts with. Dispensing pharmacies: outpatient, emergency, maternity, paediatrics, a back-up for
+ * every inpatient, and one on every ward (the ward's own shelf, which its nurses also give from). Department stock for
+ * theatre, dialysis, imaging and endoscopy. Returns [{ name, kind, departments }].
+ */
+export function setupPlan(wardNames = []) {
+  const wards = [...new Set(wardNames.map((w) => String(w || '').trim()).filter((w) => w.length >= 2))]
+  const has = (re) => wards.some((w) => re.test(w.toLowerCase()))
+  const plan = [
+    { name: 'Outpatient pharmacy', kind: 'satellite', departments: ['Outpatient'] },
+    { name: 'Emergency pharmacy', kind: 'satellite', departments: ['Emergency', 'Casualty', 'Accident & Emergency'] },
+    { name: 'Maternity pharmacy', kind: 'satellite', departments: ['Maternity', 'Obstetrics & Gynaecology'] },
+    { name: 'Paediatric pharmacy', kind: 'satellite', departments: ['Paediatrics'] },
+    { name: 'Inpatient pharmacy', kind: 'satellite', departments: ['Inpatient'] },
+    ...wards.map((w) => ({ name: w, kind: 'satellite', departments: [w] })),
+    ...(has(/\b(icu|hdu)\b|critical|intensive/) ? [] : [{ name: 'ICU / HDU', kind: 'department', departments: [] }]),
+    { name: 'Theatre', kind: 'department', departments: [] },
+    { name: 'Dialysis unit', kind: 'department', departments: [] },
+    { name: 'Radiology & Imaging', kind: 'department', departments: [] },
+    { name: 'Endoscopy', kind: 'department', departments: [] },
+  ]
+  const seen = new Set()
+  return plan.filter((p) => { const k = p.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true })
+}
