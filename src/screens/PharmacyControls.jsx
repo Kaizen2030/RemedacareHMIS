@@ -70,7 +70,7 @@ export default function PharmacyControls() {
   const ctx = { hospitalId, meds, wards, me, myName, isPharm, setErr, places: places || [], canSign, onChanged: loadCounts, reload: loadPlaces }
   const label = (text, n) => (n ? `${text} (${n})` : text)
   const tabs = installed
-    ? [['stock', 'Stock'], ['requests', label('Requests', counts.requests)], ['finish', label('To finish', counts.finish)], ['flow', 'Drug flow'], ['register', 'Controlled drug register'], ['witness', 'Waiting for witness'], ...(isPharm ? [['places', 'Places']] : [])]
+    ? [['stock', 'Stock'], ['requests', label('Requests', counts.requests)], ['finish', label('To finish', counts.finish)], ['flow', 'Drug flow'], ['register', 'Controlled drug register'], ['witness', 'Waiting for witness'], ...(isPharm ? [['places', 'Pharmacies & places']] : [])]
     : [['register', 'Controlled drug register'], ['witness', 'Waiting for witness'], ['ward', 'Ward stock'], ['topups', 'Top-up requests']]
   const current = tab || (installed ? 'stock' : 'register')
   return (

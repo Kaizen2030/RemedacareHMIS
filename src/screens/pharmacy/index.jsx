@@ -59,7 +59,8 @@ const SHA_METHOD = 'SHA (Social Health Authority)'
 const CREDIT_METHOD = 'Credit'
 const SPLIT_METHOD = 'Split Cash + M-Pesa'
 const FILTERS = ['Pending', 'Approved', 'Released', 'Rejected', 'All']
-const PHARMACY_QUEUE_VISIT_STATUSES = ['Prescription', 'Pharmacy', 'Admission Requested', 'Admitted']
+// Every drug still to give shows, whatever stage the visit is at: emergency and ward drugs do not wait for the lab.
+const CLOSED_VISIT_STATUSES = ['Completed', 'Discharged', 'Closed', 'Cancelled']
 
 const css = {
   page: { minHeight: 'var(--screen-h, 100vh)', background: C.bg, color: C.text, fontFamily: typography.fontFamily },
@@ -140,9 +141,10 @@ function getRxStatus(rx) {
   return 'Pending'
 }
 
-function nextVisitStatusAfterPharmacyAction(currentStatus) {
-  if (['Admission Requested', 'Admitted'].includes(currentStatus)) return currentStatus
-  return 'Pharmacy'
+// Only a patient waiting for drugs moves to the pharmacy stage. Lab, doctor, emergency and ward patients stay where they are.
+export function nextVisitStatusAfterPharmacyAction(currentStatus) {
+  if (!currentStatus || ['Prescription', 'Pharmacy'].includes(currentStatus)) return 'Pharmacy'
+  return currentStatus
 }
 
 function formatVitalSummary(vitals) {
@@ -1092,6 +1094,7 @@ function PatientGroupCard({
               {group.doctor && <span>{drName(group.doctor)}</span>}
               <span>Requested by {group.requestingDepartment || getRequestingDepartmentLabel(group.speciality)}</span>
               {(group.ward || group.bedNo) && <span>{group.ward || 'Ward'}{group.bedNo ? ` / ${group.bedNo}` : ''}</span>}
+              {group.servedBy && <span style={{ fontWeight: 700 }}>{group.servedBy}</span>}
               {latestDate > 0 && <span>{new Date(latestDate).toLocaleString('en-KE')}</span>}
             </div>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
@@ -1313,6 +1316,7 @@ export default function Pharmacy() {
   const [stationName, setStationName] = useState(readStation)
   const [stationStock, setStationStock] = useState([])
   const [wardGiven, setWardGiven] = useState({})
+  const postingChecked = useRef(false)
   const station = satellites.find(place => place.name === stationName) || null
   const inventory = useMemo(() => (station ? satelliteInventory(mainInventory, stationStock) : mainInventory), [mainInventory, station, stationStock])
   const drugBatches = useMemo(() => (station
@@ -1534,7 +1538,7 @@ export default function Pharmacy() {
         const visitStatus = row.visits?.status
         // If visit status missing (no FK), show pending/approved anyway
         if (!visitStatus) return ['Pending', 'Approved'].includes(rxStatus)
-        return PHARMACY_QUEUE_VISIT_STATUSES.includes(visitStatus)
+        return !CLOSED_VISIT_STATUSES.includes(visitStatus)
       })
 
       setPrescriptions(filteredRx)
@@ -1568,6 +1572,16 @@ export default function Pharmacy() {
         .gte('created_at', new Date(Date.now() - 14 * 86400000).toISOString()).limit(1000),
     ])
     setSatellites(places.data || [])
+    // A pharmacist posted to a sub-pharmacy (Places in Drug stock) starts there; the choice they make later is kept.
+    if (!postingChecked.current && !name && (places.data || []).length && (() => { try { return localStorage.getItem(STATION_KEY) === null } catch { return false } })()) {
+      postingChecked.current = true
+      try {
+        const email = (await supabase.auth.getUser())?.data?.user?.email
+        const mine = email ? (await supabase.from('staff').select('department').eq('hospital_id', hospitalId).ilike('email', email).limit(1)).data?.[0] : null
+        const posted = (places.data || []).find(place => place.name.toLowerCase() === String(mine?.department || '').trim().toLowerCase())
+        if (posted) { setStationName(posted.name); try { localStorage.setItem(STATION_KEY, posted.name) } catch { /* private mode */ } }
+      } catch { /* the main pharmacy stays */ }
+    }
     setStationStock(stock.data || [])
     const sums = {}
     for (const move of given.data || []) sums[move.prescription_id] = (sums[move.prescription_id] || 0) + Number(move.quantity || 0)
@@ -1781,7 +1795,13 @@ export default function Pharmacy() {
     })
   }, [latestVitalsByVisit, nowTick, prescriptions, stewardshipAlerts])
 
-  const grouped = useMemo(() => (station ? allGroups.filter(group => servesGroup(station, group, getRequestingDepartmentLabel)) : allGroups), [allGroups, station])
+  // The main pharmacy sees every patient; a patient whose ward or department has its own pharmacy is marked with it.
+  const grouped = useMemo(() => {
+    if (station) return allGroups.filter(group => servesGroup(station, group, getRequestingDepartmentLabel))
+    const own = satellites.filter(place => (place.departments || []).length)
+    if (!own.length) return allGroups
+    return allGroups.map(group => ({ ...group, servedBy: own.find(place => servesGroup(place, group, getRequestingDepartmentLabel))?.name || '' }))
+  }, [allGroups, station, satellites])
 
   const pharmacyDepartments = useMemo(
     () => [...new Set(grouped.map(group => group.requestingDepartment).filter(Boolean))].sort((left, right) => left.localeCompare(right)),

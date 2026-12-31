@@ -19,6 +19,7 @@ import { insurerFor, visitPayer } from '../utils/payer'
 import { isSelfPayMethod } from '../utils/payments/invoices'
 import { finalizeRunningBill, isRunningBill, patientOwes } from '../utils/visitClose'
 import HistoryLog from '../components/HistoryLog'
+import { writeSkippingMissingColumns } from '../utils/dbCompat'
 
 const WARD_TYPES = ['General', 'ICU', 'Maternity', 'Paediatrics', 'Surgical', 'Cardiac', 'Orthopaedic', 'Oncology', 'Emergency', 'Psychiatric', 'Private', 'Radiology', 'Dental', 'Cardiology', 'Eye', 'Mental Health', 'Physiotherapy', 'Nutrition', 'Community Health']
 const WARD_ICONS = { ICU: 'ICU', Maternity: 'MAT', General: 'GEN', Paediatrics: 'PEDS', Surgical: 'SURG', Cardiac: 'CARD', Orthopaedic: 'ORTHO', Oncology: 'ONC', Emergency: 'ER', Psychiatric: 'MH', Private: 'PVT', Radiology: 'RAD', Dental: 'DENT', Cardiology: 'CARD', Eye: 'EYE', 'Mental Health': 'MH', Physiotherapy: 'PT', Nutrition: 'NUT', 'Community Health': 'CH' }
@@ -869,7 +870,8 @@ async function handleDischarge() {
    await supabase.from('ward_bed_requests').update({ status: 'Admitted', resolved_at: nowIso }).eq('id', admitForm.request_id)
   }
   // the visit is now inpatient: drugs, labs and bed-days go onto its running bill
-  await supabase.from('visits').update({ status: 'Admitted' }).eq('id', admitForm.visit_id).eq('hospital_id', hospitalId)
+  await writeSkippingMissingColumns((body) => supabase.from('visits').update(body).eq('id', admitForm.visit_id).eq('hospital_id', hospitalId),
+   { status: 'Admitted', ward: selectedWard?.name || null, bed_no: selectedBed?.bed_number || null })
   setSaving(false)
   if (bedError || admissionError) {
    notifyError(`Admission failed: ${(bedError || admissionError)?.message}`)

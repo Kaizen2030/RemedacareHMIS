@@ -308,7 +308,7 @@ async function returnToDoctor(hospitalId, o, onNotice) {
   ])
   if (labs.error || imaging.error) { onNotice('Report saved. The diagnostic queue could not be checked, so the visit was left where it is.'); return }
   if ((labs.data || []).length || (imaging.data || []).length) { onNotice('Report saved. The visit stays in diagnostics until its other tests are complete.'); return }
-  const { error } = await supabase.from('visits').update({ status: 'Doctor' }).eq('hospital_id', hospitalId).eq('id', o.visit_id)
+  const { error } = await supabase.from('visits').update({ status: 'Doctor' }).eq('hospital_id', hospitalId).eq('id', o.visit_id).in('status', ['Lab', 'Radiology'])
   if (error) { onNotice('Report saved, but the visit could not be returned to the doctor queue.'); return }
   try { window.dispatchEvent(new CustomEvent('remedacare:workflow_changed', { detail: { visit_id: o.visit_id, status: 'Doctor', source: 'radiology-report' } })) } catch { /* ignore */ }
   onNotice('Report saved and the patient returned to the doctor queue.')

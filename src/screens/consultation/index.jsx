@@ -1258,11 +1258,13 @@ async function handleSave() {
    const isAdmit = form.disposition.includes('Admit')
    const isRefer = form.disposition.includes('Refer')
 
+   // Admission comes first: labs and drugs are still ordered, and the patient waits for a bed, not in the OPD lab queue.
    let newStatus = 'Completed'
-   if (isLab) newStatus = 'Lab'
+   if (['Admission Requested', 'Admitted', 'In Ward', 'Ward'].includes(selected?.status)) newStatus = selected.status
+   else if (isAdmit) newStatus = 'Admission Requested'
+   else if (isLab) newStatus = 'Lab'
    else if (validRadiologyOrders.length > 0) newStatus = 'Radiology'
    else if (isPharmacy) newStatus = 'Prescription'
-   else if (isAdmit) newStatus = 'Admission Requested'
    else if (isRefer) newStatus = 'Doctor' // re-enters doctor queue at new dept
 
    // 5. Update visit

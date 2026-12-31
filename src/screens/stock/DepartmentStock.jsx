@@ -10,6 +10,8 @@ import GiveFromStock, { readPlace, savePlace } from '../../components/GiveFromSt
 import { C, Chip, s } from '../ncd/ui'
 import { PHARMACY_PLACES } from '../../data/hospitalWorkforce'
 import { BILL_LABEL, MAIN, MOVE_LABEL, expiryState, flowCsv, flowTotals, missingOf, stockError } from '../../utils/departmentStock'
+import PlaceDrugList, { addStandardList, fillFromMain, mainStockOf } from './PlaceDrugList'
+import { listKeyFor, PHARMACY_LISTS } from '../../data/pharmacyLists'
 
 const hm = (v) => (v ? new Date(v).toLocaleString('en-KE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—')
 const dmy = (v) => new Date(v).toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -106,7 +108,8 @@ function MoveForm({ mode, hospitalId, places, meds, place, start = [], isPharm, 
 }
 
 // ------------------------------------------------------------------ what a place has
-const ACTIONS = { count: 'Count', expired: 'Expired', wasted: 'Broken / wasted', level: 'Level & charging' }
+const ACTIONS = { count: 'Count', expired: 'Expired', wasted: 'Broken / wasted', level: 'Level & charging', remove: 'Remove from list' }
+const PHARM_ONLY = ['level', 'remove']
 
 function StockAction({ act, myName, onDone, onCancel, setErr }) {
   const { item, kind } = act
@@ -116,6 +119,12 @@ function StockAction({ act, myName, onDone, onCancel, setErr }) {
   const diff = kind === 'count' && qty !== '' ? Number(qty) - Number(item.quantity) : 0
   async function save() {
     setErr('')
+    if (kind === 'remove') {
+      if (Number(item.quantity) > 0) { setErr(`${Number(item.quantity)} still here: return them to ${MAIN} first (Return or lend).`); return }
+      const { error } = await supabase.from('ward_stock').update({ par_level: 0, active: false }).eq('id', item.id)
+      if (error) setErr(stockError(error)); else onDone(`${item.drug_name}: off the list.`)
+      return
+    }
     if (qty === '' || Number(qty) < 0) { setErr('Enter the quantity.'); return }
     if (kind === 'count' && diff && !reason.trim()) { setErr('The count is different: give the reason.'); return }
     if (kind === 'wasted' && !reason.trim()) { setErr('Say what happened.'); return }
@@ -124,6 +133,12 @@ function StockAction({ act, myName, onDone, onCancel, setErr }) {
         : await supabase.rpc('dept_remove', { p_stock: item.id, p_kind: kind, p_qty: Number(qty), p_reason: reason || null, p_name: myName || null })
     if (error) setErr(stockError(error)); else onDone(`${item.drug_name}: saved.`)
   }
+  if (kind === 'remove') return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      <span style={s.sub}>This place will no longer keep {item.drug_name}.</span>
+      <span style={{ display: 'flex', gap: 6 }}><button type="button" style={{ ...s.btn, ...s.ghost }} onClick={onCancel}>Cancel</button><button type="button" style={{ ...s.btn, ...s.danger }} onClick={save}>Remove</button></span>
+    </div>
+  )
   return (
     <div>
       <div style={s.grid(170)}>
@@ -178,8 +193,10 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
         <div style={{ flex: '0 1 220px' }}><input aria-label="Search stock" placeholder="Search drug" style={s.input} value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <button type="button" style={{ ...s.btn, ...s.pri }} onClick={() => setForm('request')}>Request drugs{low.length ? ` (${low.length} low)` : ''}</button>
         <button type="button" style={{ ...s.btn, ...s.ghost }} onClick={() => setForm('send')}>{isPharm ? 'Send drugs' : 'Return or lend'}</button>
+        {isPharm && <button type="button" style={{ ...s.btn, ...s.ghost }} onClick={() => { setMsg(''); setForm(form === 'list' ? '' : 'list') }}>Drug list</button>}
       </div>
-      {form && <MoveForm key={form + current} mode={form} hospitalId={hospitalId} places={places} meds={meds} place={current} isPharm={isPharm} myName={myName} setErr={setErr} onDone={done} onCancel={() => setForm('')}
+      {form === 'list' && <PlaceDrugList key={current} hospitalId={hospitalId} place={current} meds={meds} myName={myName} setErr={setErr} onDone={() => void load()} onClose={() => setForm('')} />}
+      {(form === 'request' || form === 'send') && <MoveForm key={form + current} mode={form} hospitalId={hospitalId} places={places} meds={meds} place={current} isPharm={isPharm} myName={myName} setErr={setErr} onDone={done} onCancel={() => setForm('')}
         start={form === 'request' ? low.map((r) => ({ inventory_id: r.inventory_id, drug_name: r.drug_name, quantity: String(Number(r.par_level) - Number(r.quantity)) })) : []} />}
       <div style={s.card}>
         <h2 style={s.h2}>In stock</h2>
@@ -197,7 +214,7 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
               <div style={{ minWidth: 74 }}><b style={{ fontSize: 16, color: Number(r.quantity) < Number(r.par_level) ? C.danger : C.text }}>{Number(r.quantity)}</b>{Number(r.par_level) > 0 && <span style={s.sub}> / {Number(r.par_level)}</span>}</div>
               <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                 <button type="button" aria-label={`Give ${r.drug_name}`} style={{ ...s.btn, ...s.pri, padding: '5px 12px' }} disabled={!(Number(r.quantity) > 0)} onClick={() => { setMsg(''); setAct({ item: r, kind: 'give' }) }}>Give</button>
-                <select aria-label={`More for ${r.drug_name}`} style={{ ...s.input, width: 92, padding: '5px 6px' }} value="" onChange={(e) => { setMsg(''); setAct({ item: r, kind: e.target.value }) }}><option value="">More…</option>{Object.entries(ACTIONS).filter(([k]) => k !== 'level' || isPharm).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                <select aria-label={`More for ${r.drug_name}`} style={{ ...s.input, width: 92, padding: '5px 6px' }} value="" onChange={(e) => { setMsg(''); setAct({ item: r, kind: e.target.value }) }}><option value="">More…</option>{Object.entries(ACTIONS).filter(([k]) => !PHARM_ONLY.includes(k) || isPharm).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               </div>
             </div>
             {act?.item.id === r.id && <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12, marginBottom: 8 }}>
@@ -207,7 +224,7 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
             </div>}
           </div>
         ))}
-        {!shown.length && <div style={s.sub}>{q ? 'Nothing matches.' : 'Nothing here yet. Request drugs from the pharmacy.'}</div>}
+        {!shown.length && <div style={s.sub}>{q ? 'Nothing matches.' : isPharm ? 'No drug list yet. Open Drug list and add the standard list for this place.' : 'Nothing here yet. Request drugs from the pharmacy.'}</div>}
       </div>
       {moves.length > 0 && <div style={{ ...s.card, marginTop: 12 }}>
         <h2 style={s.h2}>Latest here</h2>
@@ -409,10 +426,18 @@ export function FlowTab({ hospitalId, setErr }) {
 }
 
 // ------------------------------------------------------------------ places
-export function PlacesTab({ hospitalId, places, wards, setErr, reload }) {
+export function PlacesTab({ hospitalId, places, wards, meds = [], myName, setErr, reload }) {
   const [f, setF] = useState({ name: '', kind: 'department', departments: [] })
   const [closed, setClosed] = useState([])
   const [departments, setDepartments] = useState([])
+  const [staff, setStaff] = useState([])
+  const [busy, setBusy] = useState('')
+  const [report, setReport] = useState(null)   // { title, lines, missing }
+  const loadStaff = useCallback(async () => {
+    const { data } = await supabase.from('staff').select('*').eq('hospital_id', hospitalId).order('full_name')
+    setStaff((data || []).filter((p) => /pharm/i.test(`${p.role || ''} ${p.job_title || ''} ${p.cadre || ''}`) && !['Terminated', 'Deceased', 'Rejected', 'Suspended'].includes(p.status)))
+  }, [hospitalId])
+  useEffect(() => { void loadStaff() }, [loadStaff])
   useEffect(() => { void (async () => {
     const [c, d] = await Promise.all([
       supabase.from('stock_locations').select('*').eq('hospital_id', hospitalId).eq('active', false).order('name'),
@@ -420,6 +445,36 @@ export function PlacesTab({ hospitalId, places, wards, setErr, reload }) {
     ])
     setClosed(c.data || []); setDepartments((d.data || []).map((x) => x.name).filter(Boolean))
   })() }, [hospitalId, places])
+  const postedAt = (p) => staff.filter((x) => String(x.department || '').trim().toLowerCase() === p.name.toLowerCase())
+  async function post(person, placeName) {
+    setErr('')
+    const { error } = await supabase.from('staff').update({ department: placeName }).eq('id', person.id)
+    if (error) setErr(stockError(error)); else void loadStaff()
+  }
+  // The chief pharmacist pushes the standard list to every place at once, then fills them all from the main pharmacy
+  async function listsForAll() {
+    setErr(''); setReport(null); setBusy('lists')
+    const lines = [], missing = new Set()
+    for (const p of places) {
+      const r = await addStandardList(hospitalId, p.name, meds)
+      if (r.error) { setBusy(''); setErr(`${p.name}: ${stockError(r.error)}`); return }
+      lines.push(`${p.name}: ${r.added} added (${r.label})`)
+      r.missing.forEach((m) => missing.add(m))
+    }
+    setBusy(''); setReport({ title: 'Drug lists added', lines, missing: [...missing] })
+  }
+  async function fillAll() {
+    if (!window.confirm(`Send stock from ${MAIN} to all ${places.length} places, up to each drug list?`)) return
+    setErr(''); setReport(null); setBusy('fill')
+    const main = mainStockOf(meds), lines = [], short = new Set()
+    for (const p of places) {
+      const r = await fillFromMain(hospitalId, p.name, main, myName)
+      if (r.error) { setBusy(''); setErr(`${p.name}: ${stockError(r.error)}`); return }
+      lines.push(`${p.name}: ${r.sent ? `${r.sent} drugs sent` : 'full'}`)
+      r.short.forEach((m) => short.add(m))
+    }
+    setBusy(''); setReport({ title: 'Sent. Each place confirms what arrived under Requests.', lines, missing: [], short: [...short] })
+  }
   const serve = [...new Set(['Outpatient', 'Inpatient', 'Maternity', 'Paediatrics', 'Oncology', ...departments, ...wards])]
   const known = (w) => [...places, ...closed].some((p) => p.name.toLowerCase() === w.toLowerCase())
   const missingPharm = PHARMACY_PLACES.filter(([n, k]) => k === 'satellite' && !known(n)).map(([n]) => n)
@@ -438,6 +493,16 @@ export function PlacesTab({ hospitalId, places, wards, setErr, reload }) {
   const picks = (list, onChange) => <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>{serve.map((d) => { const on = list.includes(d); return <button key={d} type="button" aria-pressed={on} onClick={() => onChange(on ? list.filter((x) => x !== d) : [...list, d])} style={{ ...ghost, ...(on ? { background: C.primaryL, color: C.primary, borderColor: C.primary } : {}) }}>{d}</button> })}</div>
   return (
     <div>
+      {places.length > 0 && <div style={{ ...s.card, marginBottom: 12, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <span style={{ flex: '1 1 240px' }}><b>Drugs for every place</b><div style={s.sub}>Each place gets the standard list for its kind (emergency, ICU, maternity, theatre, wards…). Change it later under Stock → Drug list.</div></span>
+        <button type="button" style={{ ...s.btn, ...s.pri }} disabled={!!busy} onClick={listsForAll}>{busy === 'lists' ? 'Adding…' : 'Add standard lists'}</button>
+        <button type="button" style={{ ...s.btn, ...s.ghost }} disabled={!!busy} onClick={fillAll}>{busy === 'fill' ? 'Sending…' : 'Fill up all places'}</button>
+        {report && <div role="status" style={{ ...s.ok, flex: '1 1 100%', marginBottom: 0 }}>{report.title}
+          <div style={{ fontWeight: 400, marginTop: 4 }}>{report.lines.join(' · ')}</div>
+          {report.missing?.length > 0 && <div style={{ fontWeight: 400, color: C.sub, marginTop: 4 }}>Not in Drug Inventory yet ({report.missing.length}): {report.missing.slice(0, 12).join(', ')}{report.missing.length > 12 ? '…' : ''}</div>}
+          {report.short?.length > 0 && <div style={{ fontWeight: 400, color: C.sub, marginTop: 4 }}>{MAIN} ran short of: {report.short.slice(0, 12).join(', ')}{report.short.length > 12 ? '…' : ''}</div>}
+        </div>}
+      </div>}
       <div style={{ ...s.card, marginBottom: 12 }}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'end', flexWrap: 'wrap' }}>
           <div style={{ flex: '0 1 240px' }}><label style={s.label} htmlFor="pl-name">New place</label><input id="pl-name" style={s.input} placeholder="e.g. Maternity pharmacy" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
@@ -449,13 +514,21 @@ export function PlacesTab({ hospitalId, places, wards, setErr, reload }) {
         {missing.length > 0 && <div style={{ marginTop: 8, display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}><span style={{ ...s.sub, minWidth: 92 }}>Departments:</span>{missing.slice(0, 30).map((w) => <button key={w} type="button" style={ghost} onClick={() => add(w)}>+ {w}</button>)}</div>}
       </div>
       <div style={s.card}>
-        <div style={{ ...row, borderTop: 'none' }}><span style={{ flex: 1 }}><b>{MAIN}</b></span><Chip tone="green">Main</Chip></div>
+        <div style={{ ...row, borderTop: 'none' }}><span style={{ flex: 1 }}><b>{MAIN}</b><div style={s.sub}>Buys from suppliers and supplies every place below</div></span><Chip tone="green">Main</Chip></div>
         {[...places, ...closed].map((p) => (
           <div key={p.id} style={row}>
-            <span style={{ flex: '1 1 160px', opacity: p.active ? 1 : 0.6 }}><b>{p.name}</b></span>
+            <span style={{ flex: '1 1 160px', opacity: p.active ? 1 : 0.6 }}><b>{p.name}</b>{p.active && <div style={s.sub}>{(PHARMACY_LISTS[listKeyFor(p.name)] || {}).label} list</div>}</span>
+            {p.active && p.kind === 'satellite' && <span style={{ flex: '2 1 240px', display: 'flex', gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+              {postedAt(p).map((x) => <span key={x.id} style={{ ...ghost, display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'default' }}>{x.full_name}<button type="button" aria-label={`Take ${x.full_name} off ${p.name}`} style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', color: C.sub }} onClick={() => post(x, 'Pharmacy')}>✕</button></span>)}
+              <select aria-label={`Post a pharmacist to ${p.name}`} style={{ ...s.input, width: 170, padding: '5px 6px' }} value="" onChange={(e) => { const x = staff.find((y) => y.id === e.target.value); if (x) void post(x, p.name) }}>
+                <option value="">{postedAt(p).length ? '+ Pharmacist' : 'Post a pharmacist…'}</option>
+                {staff.filter((x) => !postedAt(p).includes(x)).map((x) => <option key={x.id} value={x.id}>{x.full_name}{x.department ? ` (${x.department})` : ''}</option>)}
+              </select>
+            </span>}
+            {p.active && <select aria-label={`Type of ${p.name}`} style={{ ...s.input, width: 130, padding: '5px 6px' }} value={p.kind} onChange={(e) => change(p, { kind: e.target.value })}><option value="satellite">Pharmacy</option><option value="department">Department</option></select>}
             {p.kind === 'satellite' && p.active && <details style={{ flex: '2 1 260px' }}><summary style={{ ...s.sub, cursor: 'pointer' }}>Serves: {p.departments?.join(', ') || 'everyone'}</summary><div style={{ marginTop: 6 }}>{picks(p.departments || [], (next) => change(p, { departments: next }))}</div></details>}
-            <Chip tone={!p.active ? 'gray' : p.kind === 'satellite' ? 'blue' : 'gray'}>{!p.active ? 'Closed' : p.kind === 'satellite' ? 'Pharmacy' : 'Department'}</Chip>
-            <button type="button" style={ghost} onClick={() => change(p, { active: !p.active })}>{p.active ? 'Close' : 'Open again'}</button>
+            {!p.active && <Chip tone="gray">Removed</Chip>}
+            <button type="button" title={p.active ? 'Its records are kept for audit' : ''} style={ghost} onClick={() => { if (!p.active || window.confirm(`Remove ${p.name}? Its records are kept.`)) void change(p, { active: !p.active }) }}>{p.active ? 'Remove' : 'Open again'}</button>
           </div>
         ))}
       </div>

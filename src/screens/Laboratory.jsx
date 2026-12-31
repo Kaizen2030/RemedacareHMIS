@@ -42,6 +42,9 @@ import { insurerFor, visitPayer } from '../utils/payer'
 import { isInpatientVisit, runningBillSummary } from '../utils/visitClose'
 import HistoryLog from '../components/HistoryLog'
 
+// Results send the patient back to the doctor only from the lab queue. Admitted and emergency patients stay where they are.
+const WAITING_FOR_RESULTS = ['Lab', 'Radiology']
+
 // ── Microbiology C&S tests that need antibiogram PDF upload instead of simple result entry ──
 function isCultureSensitivityTest(testType, category) {
   if (isMicrobiologySensitivityOrder(testType, category)) return true
@@ -949,7 +952,7 @@ export default function Laboratory() {
           .eq('visit_id', test.visit_id)
           .not('status', 'in', '(Reported,Verified,Cancelled)')
         if (pendingLabTests.length === 0 && (pendingImaging || []).length === 0) {
-          await supabase.from('visits').update({ status: 'Doctor' }).eq('id', test.visit_id).eq('hospital_id', hospitalId)
+          await supabase.from('visits').update({ status: 'Doctor' }).eq('id', test.visit_id).eq('hospital_id', hospitalId).in('status', WAITING_FOR_RESULTS)
         }
       }
 
@@ -1380,7 +1383,7 @@ export default function Laboratory() {
       const pendingLabTests = withCurrent.filter(t => (t.test_location || 'In-House') === 'In-House' && !['Complete', 'Completed', 'Critical', 'Cancelled'].includes(t.status))
       const { data: pendingImaging } = await supabase.from('radiology_orders').select('id').eq('hospital_id', hospitalId).eq('visit_id', selected.visit_id).not('status', 'in', '(Reported,Verified,Cancelled)')
       if (pendingLabTests.length === 0 && (pendingImaging || []).length === 0) {
-        await supabase.from('visits').update({ status: 'Doctor' }).eq('id', selected.visit_id).eq('hospital_id', hospitalId)
+        await supabase.from('visits').update({ status: 'Doctor' }).eq('id', selected.visit_id).eq('hospital_id', hospitalId).in('status', WAITING_FOR_RESULTS)
         try { window.dispatchEvent(new CustomEvent('remedacare:workflow_changed', { detail: { visit_id: selected.visit_id, status: 'Doctor' } })) } catch (e) {}
       }
     }
