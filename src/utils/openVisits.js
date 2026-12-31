@@ -5,6 +5,15 @@ export const OPEN_DAYS = 60
 export const OPEN_STAGES = ['Registration', 'Registered', 'Waiting', 'Vitals', 'Doctor', 'OPD', 'Lab', 'Radiology', 'Pharmacy', 'Prescription', 'Admission Requested']
 /** What the doctor's queue shows: waiting for the doctor, or at the lab or imaging and coming back. */
 export const DOCTOR_STAGES = ['Doctor', 'OPD', 'Lab', 'Radiology']
+/** On a ward, or waiting for a bed: the doctor still reviews them (ward rounds, results, new orders). */
+export const INPATIENT_STAGES = ['Admission Requested', 'Admitted', 'In Ward', 'Ward']
+
+/** Where an inpatient is: "ICU · bed ICU-01", or the ward they wait for. */
+export function wardPlace(visit = {}) {
+  if (visit.ward && visit.bed_no) return `${visit.ward} · bed ${visit.bed_no}`
+  if (visit.ward) return visit.status === 'Admission Requested' ? `Waiting for a bed in ${visit.ward}` : visit.ward
+  return visit.status === 'Admission Requested' ? 'Waiting for a bed' : 'On a ward'
+}
 
 export const openSince = (now = new Date()) => new Date(now.getTime() - OPEN_DAYS * 86400000).toISOString()
 export const localMidnight = (now = new Date()) => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d }

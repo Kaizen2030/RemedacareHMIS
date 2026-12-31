@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
-import { startedLabel } from '../../utils/openVisits'
+import { startedLabel, wardPlace } from '../../utils/openVisits'
 
 const AVATAR_COLORS = ['#E1F5EE', '#E3F0FB', '#EAF5EF', '#FFF3DC', '#FCEBEB', '#EAF3DE']
 
 export default function ConsultationQueue({
   visits = [],
+  inpatients = [],
   search = '',
   setSearch = () => {},
   filterSpec = 'All',
@@ -35,11 +36,17 @@ export default function ConsultationQueue({
     })
   }, [visits, search, filterSpec])
 
+  const inpatientsShown = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const onQueue = new Set(visits.map(v => v.id))
+    return inpatients.filter(v => !onQueue.has(v.id) && (!q || String(v.patients?.full_name || '').toLowerCase().includes(q) || String(v.visit_number || '').toLowerCase().includes(q)))
+  }, [inpatients, visits, search])
+
   // patients found in the whole register who are not on the queue now
   const others = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (q.length < 2) return []
-    const queued = new Set(visits.map(v => String(v.patient_id)))
+    const queued = new Set([...visits, ...inpatients].map(v => String(v.patient_id)))
     return patientHits.filter(p => !queued.has(String(p.id)) && [p.full_name, p.patient_number, p.phone].some(x => String(x || '').toLowerCase().includes(q)))
   }, [patientHits, visits, search])
 
@@ -177,6 +184,18 @@ export default function ConsultationQueue({
             </div>
           )
         })
+      )}
+      {inpatientsShown.length > 0 && (
+        <section aria-label="Inpatients" style={{ marginTop: 14 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: '#475467', textTransform: 'uppercase', letterSpacing: '.03em', margin: '0 0 6px' }}>Inpatients ({inpatientsShown.length})</div>
+          {inpatientsShown.map(visit => (
+            <button key={visit.id} type="button" onClick={() => onSelect(visit)} aria-pressed={selected?.id === visit.id}
+              style={{ display: 'block', width: '100%', textAlign: 'left', background: selected?.id === visit.id ? '#F0F7F4' : '#fff', border: `1px solid ${selected?.id === visit.id ? '#0F6E56' : '#E4E7EC'}`, borderRadius: 10, padding: '9px 12px', marginBottom: 6, cursor: 'pointer', font: 'inherit' }}>
+              <div style={{ fontWeight: 600, fontSize: 13, color: '#101828' }}>{visit.patients?.full_name || 'Patient'}</div>
+              <div style={{ fontSize: 11, color: '#667085', marginTop: 2 }}>{wardPlace(visit)}{visit.assigned_doctor_name ? ` · ${visit.assigned_doctor_name}` : ''}</div>
+            </button>
+          ))}
+        </section>
       )}
       {others.length > 0 && (
         <section aria-label="Other patients" style={{ marginTop: 14 }}>

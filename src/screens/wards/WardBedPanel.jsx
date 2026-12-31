@@ -1,3 +1,4 @@
+import WardLabs from './WardLabs'
 import WardMar from './WardMar'
 import WardObservations from './WardObservations'
 import { BedIsolation } from './WardIsolation'
@@ -55,7 +56,7 @@ export default function WardBedPanel({
   const tone = bedColors[bed?.status] || bedColors.Free || {}
   const isOccupied = Boolean(bed?.patient_id)
   const patientName = patient?.full_name || bed?.patients?.full_name || bed?.patient_name
-  const tabs = ['overview', 'observations', 'medication', 'nursing', 'isolation', 'rounds', 'discharge']
+  const tabs = ['overview', 'observations', 'medication', 'labs', 'nursing', 'isolation', 'rounds', 'discharge']
   const recordAllowed = usePatientAccessLog(hospitalId || bed?.hospital_id, bed?.patient_id || patient?.id, 'ward')
   const notes = nursingProps.nursingNotes || []
   const fluidEntries = nursingProps.fluidEntries || []
@@ -190,6 +191,10 @@ export default function WardBedPanel({
             ? <WardMar hospitalId={hospitalId || bed?.hospital_id} visitId={visit?.id || bed?.visit_id} patientId={patient?.id || bed?.patient_id}
                 prescriptions={workflowData.prescriptions || []} wardName={ward?.name || ''} styles={styles} />
             : <div style={{ color: '#667085', fontSize: 12 }}>Admit a patient to this bed to see the medication chart.</div>)}
+
+          {bedPanelTab === 'labs' && (isOccupied && (visit?.id || bed?.visit_id)
+            ? <WardLabs visitId={visit?.id || bed?.visit_id} hospitalId={hospitalId || bed?.hospital_id} />
+            : <div style={{ color: '#667085', fontSize: 12 }}>Admit a patient to this bed to see lab results.</div>)}
 
           {bedPanelTab === 'rounds' && <section>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}><div style={styles.sideSectionLabel}>Ward Rounds</div><button type="button" style={styles.btn} onClick={onOpenRoundModal}>Add round</button></div>

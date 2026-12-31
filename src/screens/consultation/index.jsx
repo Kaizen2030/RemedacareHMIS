@@ -38,7 +38,7 @@ import { notifyError, notifySuccess, notifyWarning } from '../../notifications'
 import usePatientAccessLog from '../../hooks/useAccessLog'
 import { useNarrow } from '../../ui'
 import { priceForPayer } from '../../utils/hospitalConfig'
-import { DOCTOR_STAGES, openSince, sortDoctorQueue } from '../../utils/openVisits'
+import { DOCTOR_STAGES, INPATIENT_STAGES, openSince, sortDoctorQueue } from '../../utils/openVisits'
 import { drName, insurerFor, visitPayer } from '../../utils/payer'
 import PayModePicker from '../../components/PayModePicker'
 import HistoryLog from '../../components/HistoryLog'
@@ -110,6 +110,7 @@ export default function Consultation() {
  const [stewardshipDrafts, setStewardshipDrafts] = useState({})
  const [billingStatus, setBillingStatus] = useState(null) // { ok, message, amount }
  const [filterSpec, setFilterSpec] = useState('All')
+ const [inpatients, setInpatients] = useState([])
  const [search, setSearch] = useState('')
  const [patientHits, setPatientHits] = useState([])
  const [tab, setTab] = useState('consult')
@@ -453,6 +454,15 @@ const handleRemovePrescriptionRow = index => {
    .gte('created_at', openSince())
    .order('created_at', { ascending: true })
   setVisits(sortDoctorQueue((data || []).filter(v => DOCTOR_STAGES.includes(v.status))))
+  // admitted patients stay with their doctor: ward rounds, results, new orders
+  const { data: ward } = await supabase
+   .from('visits')
+   .select('*, patients(*)')
+   .eq('hospital_id', hospitalId)
+   .in('status', INPATIENT_STAGES)
+   .gte('created_at', openSince())
+   .order('created_at', { ascending: true })
+  setInpatients((ward || []).filter(v => INPATIENT_STAGES.includes(v.status)))
   setQueueLoading(false)
  }
 
@@ -1491,6 +1501,7 @@ async function handleSave() {
    <div style={phone ? s.layoutPhone : s.layout}>
     {(!phone || !selected) && <ConsultationQueue
       visits={visits}
+      inpatients={inpatients}
       search={search}
       setSearch={setSearch}
       filterSpec={filterSpec}
