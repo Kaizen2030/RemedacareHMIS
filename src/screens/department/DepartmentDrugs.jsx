@@ -7,6 +7,7 @@ import { resolveRole } from '../../access'
 import { fetchAll } from '../../utils/fetchAll'
 import { MAIN, stockError } from '../../utils/departmentStock'
 import { RequestsTab, StockTab } from '../stock/DepartmentStock'
+import PlaceOrders from '../stock/PlaceOrders'
 import { C, Chip, s } from '../ncd/ui'
 
 const NAME_KEY = 'remedacare.pharmacyControls.name'
@@ -19,7 +20,8 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
   const [meds, setMeds] = useState([])
   const [me, setMe] = useState(null)
   const [isPharm, setIsPharm] = useState(false)
-  const [view, setView] = useState('stock')
+  const [view, setView] = useState('')
+  const [team, setTeam] = useState([])
   const [err, setErr] = useState('')
   const [waiting, setWaiting] = useState(0)
   const [tick, setTick] = useState(0)
@@ -57,6 +59,17 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
     })()
   }, [active, hospitalId, places, loadPlaces])
 
+  // the pharmacists and pharm techs posted to this place
+  useEffect(() => {
+    if (!active || !hospitalId || !places) return
+    const here = places.find((p) => same(p.name, department)) || places.find((p) => p.kind === 'satellite' && (p.departments || []).some((d) => same(d, department)))
+    if (!here || here.kind !== 'satellite') { setTeam([]); return }
+    void supabase.from('staff').select('id, full_name, role, job_title, department, status').eq('hospital_id', hospitalId).then(({ data }) => {
+      setTeam((data || []).filter((x) => same(x.department, here.name) && /pharm/i.test(`${x.role || ''} ${x.job_title || ''}`)
+        && !['Terminated', 'Deceased', 'Rejected', 'Suspended', 'Resigned'].includes(x.status)))
+    })
+  }, [active, hospitalId, places, department])
+
   if (!active) return null
   if (places === undefined) return <div style={{ ...s.card, ...s.sub }} role="status">Loading drugs…</div>
   if (places === null) return <div style={{ ...s.card, ...s.sub }}>{denied ? (/permission for that/.test(denied) ? 'Drug stock is for clinical, pharmacy and admin staff.' : denied) : 'Department stock is not installed yet. Run docs/sql/56_department_stock.sql in Supabase.'}</div>
@@ -73,6 +86,9 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
     if (error && !/duplicate/i.test(error.message || '')) setErr(stockError(error)); else void loadPlaces()
   }
   const ctx = { hospitalId, meds, me, myName: readName(), isPharm, setErr, places }
+  const isPharmacyPlace = own?.kind === 'satellite'
+  const tabs = [...(isPharmacyPlace ? [['orders', 'Orders to dispense']] : []), ['stock', 'Stock here'], ['requests', `Deliveries & requests${waiting ? ` (${waiting})` : ''}`]]
+  const current = tabs.some(([k]) => k === view) ? view : tabs[0][0]
 
   if (isPharmacyDept) return (
     <div>
@@ -98,17 +114,26 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
       {err && <div role="alert" style={s.err}>{err}</div>}
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
         <div role="tablist" aria-label="Drugs" style={{ display: 'inline-flex', border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
-          {[['stock', 'Stock here'], ['requests', `Deliveries & requests${waiting ? ` (${waiting})` : ''}`]].map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => { setView(k); setErr('') }}
-              style={{ ...s.btn, borderRadius: 0, background: view === k ? C.primary : C.surface, color: view === k ? '#fff' : C.text }}>{l}</button>
+          {tabs.map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={current === k} onClick={() => { setView(k); setErr('') }}
+              style={{ ...s.btn, borderRadius: 0, background: current === k ? C.primary : C.surface, color: current === k ? '#fff' : C.text }}>{l}</button>
           ))}
         </div>
         {!named && <span style={s.sub}>Your pharmacy: <b style={{ color: C.text }}>{own.name}</b> ·</span>}
         <span style={s.sub}>Supplied by <b style={{ color: C.text }}>{supplier}</b></span>
-        {isPharm && own.kind === 'satellite' && <button type="button" style={{ ...s.btn, ...s.ghost, padding: '5px 10px' }} onClick={() => { try { localStorage.setItem('remedacare.pharmacy.station', own.name) } catch { /* private mode */ } navigate?.('/pharmacy') }}>Patient orders to dispense</button>}
-        {waiting > 0 && view === 'stock' && <Chip tone="blue">{waiting} on the way</Chip>}
+        {waiting > 0 && current === 'stock' && <Chip tone="blue">{waiting} on the way</Chip>}
       </div>
-      {view === 'stock' ? <StockTab {...ctx} fixedPlace={own.name} /> : <RequestsTab {...ctx} onlyPlace={own.name} onChanged={() => setTick((t) => t + 1)} />}
+      {isPharmacyPlace && (
+        <div style={{ ...s.card, ...s.sub, marginBottom: 10 }}>
+          <b style={{ color: C.text }}>{own.name}</b> · {team.length
+            ? <>Working here: {team.map((x) => `${x.full_name} (${/technolog|technician/i.test(`${x.role} ${x.job_title}`) ? 'pharm tech' : 'pharmacist'})`).join(', ')}</>
+            : <>No pharmacist posted yet. Post one under Drug stock → Pharmacies &amp; places.</>}
+          {' · '}Serves {(own.departments || []).join(', ') || 'everyone'}
+        </div>
+      )}
+      {current === 'orders' ? <PlaceOrders hospitalId={hospitalId} place={own} navigate={navigate} />
+        : current === 'stock' ? <StockTab {...ctx} fixedPlace={own.name} />
+          : <RequestsTab {...ctx} onlyPlace={own.name} onChanged={() => setTick((t) => t + 1)} />}
     </div>
   )
 }
