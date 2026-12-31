@@ -75,7 +75,7 @@ describe('department stock (docs/sql/56 installed)', () => {
   it('shows what a place has, flags expired stock, and gives to an unknown patient before any bill', async () => {
     render(<PharmacyControls />)
     expect(await screen.findByText('2 expired')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Give Adrenaline 1mg inj' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Actions for Adrenaline 1mg inj' }), { target: { value: 'give' } })
     fireEvent.change(await screen.findByLabelText('Or unknown patient'), { target: { value: 'Unknown female, RTA' } })
     fireEvent.click(screen.getByRole('button', { name: 'Give' }))
     await waitFor(() => expect(db.rpcs.find((r) => r[0] === 'dept_give')[1]).toMatchObject({ p_stock: 'w1', p_qty: 1, p_patient: null, p_patient_label: 'Unknown female, RTA' }))

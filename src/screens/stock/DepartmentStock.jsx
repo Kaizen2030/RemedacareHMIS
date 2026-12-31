@@ -1,6 +1,6 @@
 // Stock kept outside the main pharmacy: what each place has, requests and deliveries, entries to finish (doctor's signature,
 // unknown patients), the drug flow report and the list of places. Rules live in 20270104000000_department_stock.sql.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import supabase from '../../supabase'
 import { fetchAll } from '../../utils/fetchAll'
 import { matchesDrugSearch } from '../../utils/pharmacy'
@@ -19,8 +19,17 @@ const dmy = (v) => new Date(v).toLocaleDateString('en-KE', { day: '2-digit', mon
 const kes = (v) => `KES ${Math.round(Number(v || 0)).toLocaleString('en-KE')}`
 const ghost = { ...s.btn, ...s.ghost, padding: '5px 10px' }
 const row = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: `1px solid ${C.border}`, padding: '8px 0' }
-// drugs side by side on wide screens (2-3 columns), one column on a phone; long lists go in pages
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 440px), 1fr))', columnGap: 20 }
+// the drug list is a table like Inventory: one row per drug, actions on the right, long lists in pages
+const PILL = { green: ['#E7F6EC', '#0F6E56'], red: ['#FDECEC', '#B42318'], yellow: ['#FFF4E0', '#B54708'], blue: ['#EFF6FF', '#2563EB'], gray: ['#F3F4F6', '#475467'] }
+function Pill({ tone = 'gray', children }) {
+  const [bg, color] = PILL[tone] || PILL.gray
+  return <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 20, fontSize: 11, fontWeight: 600, background: bg, color, whiteSpace: 'nowrap' }}>{children}</span>
+}
+const tbl = {
+  table: { width: '100%', borderCollapse: 'collapse' },
+  th: { padding: '9px 12px', textAlign: 'left', fontSize: 11, fontWeight: 700, color: C.sub, textTransform: 'uppercase', letterSpacing: '.5px', borderBottom: `2px solid ${C.border}`, background: '#FAFBFD', whiteSpace: 'nowrap' },
+  td: { padding: '10px 12px', borderBottom: `1px solid ${C.border}`, fontSize: 13, verticalAlign: 'middle' },
+}
 const STOCK_FILTERS = { all: 'All', low: 'Low', expiry: 'Expired / expiring', controlled: 'Controlled', empty: 'Out of stock' }
 const URGENCY = { routine: ['gray', 'Routine'], urgent: ['yellow', 'Urgent'], emergency: ['red', 'Emergency'] }
 
@@ -168,7 +177,7 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
   const [msg, setMsg] = useState('')
   const [filter, setFilter] = useState('all')
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(24)
+  const [pageSize, setPageSize] = useState(25)
   const [movesPage, setMovesPage] = useState(1)
   const current = fixedPlace || (places.some((p) => p.name === place) ? place : places[0]?.name || '')
   const load = useCallback(async () => {
@@ -185,10 +194,15 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
   useEffect(() => { void load() }, [load])
   const done = (m) => { setAct(null); setForm(''); setUndo(null); setMsg(m); void load() }
   const photo = (r) => meds.find((x) => x.id === r.inventory_id)
-  const low = rows.filter((r) => r.active !== false && Number(r.quantity) < Number(r.par_level))
+  const active = rows.filter((r) => Number(r.quantity) > 0 || Number(r.par_level) > 0)
+  const low = active.filter((r) => r.active !== false && Number(r.quantity) > 0 && Number(r.quantity) < Number(r.par_level))
+  // everything below its level, empty shelves included: what a request should ask for
+  const needs = active.filter((r) => r.active !== false && Number(r.quantity) < Number(r.par_level))
+  const empty = active.filter((r) => !(Number(r.quantity) > 0))
+  const expiring = active.filter((r) => r.exp.expired > 0 || r.exp.soon)
   const pass = {
     all: () => true,
-    low: (r) => r.active !== false && Number(r.quantity) < Number(r.par_level),
+    low: (r) => r.active !== false && Number(r.quantity) > 0 && Number(r.quantity) < Number(r.par_level),
     expiry: (r) => r.exp.expired > 0 || r.exp.soon,
     controlled: (r) => Boolean(photo(r)?.controlled_drug),
     empty: (r) => !(Number(r.quantity) > 0),
@@ -206,59 +220,114 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
   return (
     <div>
       {msg && <div role="status" style={s.ok}>{msg}</div>}
-      <div style={{ ...s.card, display: 'flex', gap: 8, alignItems: 'end', flexWrap: 'wrap', marginBottom: 12 }}>
-        {!fixedPlace && <div style={{ flex: '0 1 220px' }}><label style={s.label} htmlFor="st-place">Place</label><select id="st-place" style={s.input} value={current} onChange={(e) => { setPlace(e.target.value); savePlace(e.target.value); setAct(null); setForm(''); setMsg('') }}>{places.map((p) => <option key={p.id} value={p.name}>{p.name}{p.kind === 'satellite' ? ' (pharmacy)' : ''}</option>)}</select></div>}
-        <div style={{ flex: '0 1 220px' }}><input aria-label="Search stock" placeholder="Search drug" style={s.input} value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <div style={{ flex: '0 1 170px' }}><select aria-label="Show" style={s.input} value={filter} onChange={(e) => setFilter(e.target.value)}>{Object.entries(STOCK_FILTERS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
-        <button type="button" style={{ ...s.btn, ...s.pri }} onClick={() => setForm('request')}>Request drugs{low.length ? ` (${low.length} low)` : ''}</button>
-        <button type="button" style={{ ...s.btn, ...s.ghost }} onClick={() => setForm('send')}>{isPharm ? 'Send drugs' : 'Return or lend'}</button>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'end', flexWrap: 'wrap', marginBottom: 12 }}>
+        {!fixedPlace && <div style={{ flex: '0 1 240px' }}><label style={s.label} htmlFor="st-place">Place</label><select id="st-place" style={s.input} value={current} onChange={(e) => { setPlace(e.target.value); savePlace(e.target.value); setAct(null); setForm(''); setMsg('') }}>{places.map((p) => <option key={p.id} value={p.name}>{p.name}{p.kind === 'satellite' ? ' (pharmacy)' : ''}</option>)}</select></div>}
+        <div style={{ flex: 1 }} />
         {isPharm && <button type="button" style={{ ...s.btn, ...s.ghost }} onClick={() => { setMsg(''); setForm(form === 'list' ? '' : 'list') }}>Drug list</button>}
+        <button type="button" style={{ ...s.btn, ...s.ghost }} onClick={() => setForm('send')}>{isPharm ? 'Send drugs' : 'Return or lend'}</button>
+        <button type="button" style={{ ...s.btn, ...s.pri }} onClick={() => setForm('request')}>Request drugs{needs.length ? ` (${needs.length} low)` : ''}</button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 12 }}>
+        {[
+          ['Drugs here', active.length, 'on this list', C.text, 'all'],
+          ['Low stock', low.length, 'below the level', '#B54708', 'low'],
+          ['Out of stock', empty.length, 'none on the shelf', C.danger, 'empty'],
+          ['Expired / expiring', expiring.length, 'within 90 days', C.danger, 'expiry'],
+        ].map(([lbl, val, sub, color, key]) => (
+          <button key={lbl} type="button" onClick={() => setFilter(key)} style={{ textAlign: 'left', background: C.surface, border: `1px solid ${filter === key ? C.primary : C.border}`, borderRadius: 12, padding: '10px 14px', cursor: 'pointer', color: C.text }}>
+            <div style={{ fontSize: 12, color: C.sub, fontWeight: 500 }}>{lbl}</div>
+            <div style={{ fontSize: 20, fontWeight: 700, lineHeight: 1.2, marginTop: 2, color }}>{val}</div>
+            <div style={{ fontSize: 11, color }}>{sub}</div>
+          </button>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <input aria-label="Search stock" placeholder="Search by drug name, generic, abbreviation…" style={{ ...s.input, flex: '1 1 260px', width: 'auto' }} value={q} onChange={(e) => setQ(e.target.value)} />
+        <select aria-label="Show" style={{ ...s.input, flex: '0 1 200px', width: 'auto' }} value={filter} onChange={(e) => setFilter(e.target.value)}>{Object.entries(STOCK_FILTERS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
       </div>
       {form === 'list' && <PlaceDrugList key={current} hospitalId={hospitalId} place={current} meds={meds} myName={myName} setErr={setErr} onDone={() => void load()} onClose={() => setForm('')} />}
       {(form === 'request' || form === 'send') && <MoveForm key={form + current} mode={form} hospitalId={hospitalId} places={places} meds={meds} place={current} isPharm={isPharm} myName={myName} setErr={setErr} onDone={done} onCancel={() => setForm('')}
-        start={form === 'request' ? low.map((r) => ({ inventory_id: r.inventory_id, drug_name: r.drug_name, quantity: String(Number(r.par_level) - Number(r.quantity)) })) : []} />}
+        start={form === 'request' ? needs.map((r) => ({ inventory_id: r.inventory_id, drug_name: r.drug_name, quantity: String(Number(r.par_level) - Number(r.quantity)) })) : []} />}
       <div style={s.card}>
         <h2 style={s.h2}>In stock <span style={{ ...s.sub, fontWeight: 400 }}>{shown.length} drug{shown.length === 1 ? '' : 's'}{low.length ? ` · ${low.length} low` : ''}</span></h2>
-        <div style={grid}>
-        {paged.items.map((r) => (
-          <div key={r.id} style={act?.item.id === r.id ? { gridColumn: '1 / -1' } : undefined}>
-            <div style={row}>
-              <DrugPhoto item={photo(r)} name={r.drug_name} size={32} />
-              <div style={{ flex: '1 1 140px', minWidth: 0, fontSize: 13.5 }}><b>{r.drug_name}</b>
-                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
-                  {photo(r)?.controlled_drug && <Chip tone="yellow">Controlled</Chip>}
-                  {r.exp.expired > 0 && <Chip tone="red">{r.exp.expired} expired</Chip>}
-                  {r.exp.soon && <Chip tone="yellow">Expires {dmy(r.exp.next)}</Chip>}
-                  {r.bill_patient === false && <Chip>Not charged</Chip>}
-                </div></div>
-              <div style={{ minWidth: 64, textAlign: 'right' }}><b style={{ fontSize: 15, color: Number(r.quantity) < Number(r.par_level) ? C.danger : C.text }}>{Number(r.quantity)}</b>{Number(r.par_level) > 0 && <span style={s.sub}> / {Number(r.par_level)}</span>}</div>
-              <div style={{ display: 'flex', gap: 5, flexWrap: 'nowrap', flex: '0 0 auto' }}>
-                <button type="button" aria-label={`Give ${r.drug_name}`} style={{ ...s.btn, ...s.pri, padding: '5px 12px' }} disabled={!(Number(r.quantity) > 0)} onClick={() => { setMsg(''); setAct({ item: r, kind: 'give' }) }}>Give</button>
-                <select aria-label={`More for ${r.drug_name}`} style={{ ...s.input, width: 92, padding: '5px 6px' }} value="" onChange={(e) => { setMsg(''); setAct({ item: r, kind: e.target.value }) }}><option value="">More…</option>{Object.entries(ACTIONS).filter(([k]) => !PHARM_ONLY.includes(k) || isPharm).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-              </div>
-            </div>
-            {act?.item.id === r.id && <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: 12, marginBottom: 8 }}>
+        <div style={{ overflowX: 'auto' }}>
+        <table style={tbl.table}>
+          <thead><tr>{['Photo', 'Drug name', 'Category', 'Safety', 'Stock', 'Level', 'Next expiry', 'Charged', 'Status', 'Actions'].map((h, i) => <th key={h} style={h === 'Actions' ? { ...tbl.th, textAlign: 'right', position: 'sticky', right: 0 } : tbl.th}>{h}</th>)}</tr></thead>
+          <tbody>
+          {paged.items.map((r) => {
+            const m = photo(r) || {}
+            const qty = Number(r.quantity)
+            const level = Number(r.par_level)
+            const status = r.exp.expired > 0 ? ['red', `${r.exp.expired} expired`] : !(qty > 0) ? ['red', 'Out of stock'] : level > 0 && qty < level ? ['yellow', 'Low'] : r.exp.soon ? ['yellow', 'Expiring'] : ['green', 'In stock']
+            return (
+            <Fragment key={r.id}>
+            <tr>
+              <td style={{ ...tbl.td, width: 56 }}><DrugPhoto item={photo(r)} name={r.drug_name} size={40} /></td>
+              <td style={tbl.td}>
+                <div style={{ fontWeight: 600 }}>{r.drug_name}</div>
+                {m.generic_name && <div style={{ fontSize: 11, color: C.sub }}>{m.generic_name}</div>}
+                {m.strength && <div style={{ fontSize: 11, color: C.sub }}>{m.strength}</div>}
+              </td>
+              <td style={tbl.td}>{m.category ? <Pill tone="blue">{m.category}</Pill> : '—'}</td>
+              <td style={tbl.td}>
+                {m.dosage_form ? <Pill>{m.dosage_form}</Pill> : '—'}
+                {(m.controlled_drug || m.requires_cold_chain) && <div style={{ display: 'flex', gap: 4, marginTop: 5, flexWrap: 'wrap' }}>
+                  {m.controlled_drug && <Pill tone="red">Controlled</Pill>}
+                  {m.requires_cold_chain && <Pill tone="blue">Cold chain</Pill>}
+                </div>}
+              </td>
+              <td style={{ ...tbl.td, whiteSpace: 'nowrap' }}><span style={{ fontWeight: 700, color: !(qty > 0) ? C.danger : level > 0 && qty < level ? '#B54708' : C.text }}>{qty}</span>
+                {level > 0 && qty < level && <div style={{ fontSize: 11, color: C.sub }}>Request {level - qty}</div>}</td>
+              <td style={{ ...tbl.td, whiteSpace: 'nowrap' }}>{level > 0 ? level : '—'}</td>
+              <td style={{ ...tbl.td, whiteSpace: 'nowrap', color: r.exp.soon ? '#B54708' : undefined }}>{r.exp.next ? dmy(r.exp.next) : '—'}</td>
+              <td style={tbl.td}>{r.bill_patient === false ? 'No' : 'Yes'}</td>
+              <td style={tbl.td}><Pill tone={status[0]}>{status[1]}</Pill></td>
+              <td style={{ ...tbl.td, textAlign: 'right', position: 'sticky', right: 0, background: C.surface }}>
+                <select aria-label={`Actions for ${r.drug_name}`} style={{ ...s.input, width: 110, padding: '6px 8px' }} value="" onChange={(e) => { setMsg(''); setAct({ item: r, kind: e.target.value }) }}>
+                  <option value="">Actions</option>
+                  {qty > 0 && <option value="give">Give to patient</option>}
+                  {Object.entries(ACTIONS).filter(([k]) => !PHARM_ONLY.includes(k) || isPharm).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </td>
+            </tr>
+            {act?.item.id === r.id && <tr><td colSpan={10} style={{ ...tbl.td, background: '#FAFBFD' }}>
               <b style={{ display: 'block', marginBottom: 6 }}>{act.kind === 'give' ? 'Give' : ACTIONS[act.kind]}: {r.drug_name}</b>
               {act.kind === 'give' ? <GiveFromStock key={r.id} hospitalId={hospitalId} row={r} myName={myName} onDone={done} onCancel={() => setAct(null)} />
                 : <StockAction key={act.kind + r.id} act={act} myName={myName} setErr={setErr} onDone={done} onCancel={() => setAct(null)} />}
-            </div>}
-          </div>
-        ))}
+            </td></tr>}
+            </Fragment>
+            )
+          })}
+          </tbody>
+        </table>
         </div>
-        {shown.length > pageSize || pageSize !== 24 ? <PaginationBar page={paged.page} pageSize={pageSize} total={shown.length} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1) }} pageSizeOptions={[24, 48, 96]} compact /> : null}
+        {shown.length > pageSize || pageSize !== 25 ? <PaginationBar page={paged.page} pageSize={pageSize} total={shown.length} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1) }} pageSizeOptions={[25, 50, 100]} compact /> : null}
         {!shown.length && <div style={s.sub}>{q || filter !== 'all' ? 'Nothing matches.' : isPharm ? 'No drug list yet. Open Drug list and add the standard list for this place.' : 'Nothing here yet. Request drugs from the pharmacy.'}</div>}
       </div>
       {moves.length > 0 && <div style={{ ...s.card, marginTop: 12 }}>
         <h2 style={s.h2}>Latest here</h2>
-        {movesPaged.items.map((m) => (
-          <div key={m.id} style={{ ...row, fontSize: 12.5, opacity: m.reversed_by ? 0.6 : 1 }}>
-            <span style={{ ...s.sub, minWidth: 96 }}>{hm(m.created_at)}</span>
-            <span style={{ flex: '1 1 200px' }}><b>{MOVE_LABEL[m.kind]} {Number(m.quantity)}</b> {m.ward_stock?.drug_name}{[names[m.patient_id] || m.patient_label, m.performed_by_name && `by ${m.performed_by_name}`, m.reference, m.reason].filter(Boolean).map((x) => ` · ${x}`).join('')}</span>
-            {BILL_LABEL[m.billing] && m.kind === 'use' && <Chip tone={BILL_LABEL[m.billing][0]}>{BILL_LABEL[m.billing][1]}</Chip>}
-            {m.kind === 'use' && !m.reversed_by && (isPharm || m.performed_by === me) && undo?.id !== m.id && <button type="button" style={ghost} onClick={() => setUndo({ id: m.id, reason: '' })}>Undo</button>}
-            {undo?.id === m.id && <span style={{ display: 'flex', gap: 6, flex: '1 1 260px' }}><input aria-label="Why undo" placeholder="Why?" style={s.input} value={undo.reason} onChange={(e) => setUndo({ ...undo, reason: e.target.value })} /><button type="button" style={{ ...s.btn, ...s.danger }} disabled={!undo.reason.trim()} onClick={undoGive}>Undo</button></span>}
-          </div>
-        ))}
+        <div style={{ overflowX: 'auto' }}>
+        <table style={tbl.table}>
+          <thead><tr>{['Time', 'What', 'Drug', 'Qty', 'Patient / reference', 'By', 'Bill', ''].map((h, i) => <th key={i} style={tbl.th}>{h}</th>)}</tr></thead>
+          <tbody>
+          {movesPaged.items.map((m) => (
+            <tr key={m.id} style={{ opacity: m.reversed_by ? 0.6 : 1 }}>
+              <td style={{ ...tbl.td, whiteSpace: 'nowrap', color: C.sub }}>{hm(m.created_at)}</td>
+              <td style={tbl.td}>{MOVE_LABEL[m.kind] || m.kind}{m.reversed_by ? ' (undone)' : ''}</td>
+              <td style={{ ...tbl.td, fontWeight: 600 }}>{m.ward_stock?.drug_name}</td>
+              <td style={tbl.td}>{Number(m.quantity)}</td>
+              <td style={tbl.td}>{[names[m.patient_id] || m.patient_label, m.reference, m.reason].filter(Boolean).join(' · ') || '—'}</td>
+              <td style={tbl.td}>{m.performed_by_name || '—'}</td>
+              <td style={tbl.td}>{BILL_LABEL[m.billing] && m.kind === 'use' ? <Pill tone={BILL_LABEL[m.billing][0] === 'green' ? 'green' : BILL_LABEL[m.billing][0] === 'red' ? 'red' : BILL_LABEL[m.billing][0] === 'yellow' ? 'yellow' : 'blue'}>{BILL_LABEL[m.billing][1]}</Pill> : '—'}</td>
+              <td style={{ ...tbl.td, textAlign: 'right' }}>
+                {m.kind === 'use' && !m.reversed_by && (isPharm || m.performed_by === me) && undo?.id !== m.id && <button type="button" style={ghost} onClick={() => setUndo({ id: m.id, reason: '' })}>Undo</button>}
+                {undo?.id === m.id && <span style={{ display: 'inline-flex', gap: 6 }}><input aria-label="Why undo" placeholder="Why?" style={{ ...s.input, width: 160 }} value={undo.reason} onChange={(e) => setUndo({ ...undo, reason: e.target.value })} /><button type="button" style={{ ...s.btn, ...s.danger }} disabled={!undo.reason.trim()} onClick={undoGive}>Undo</button></span>}
+              </td>
+            </tr>
+          ))}
+          </tbody>
+        </table>
+        </div>
         {moves.length > 25 && <PaginationBar page={movesPaged.page} pageSize={25} total={moves.length} onPageChange={setMovesPage} compact />}
       </div>}
     </div>
