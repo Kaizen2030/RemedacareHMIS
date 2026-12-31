@@ -20,7 +20,7 @@ const kes = (v) => `KES ${Math.round(Number(v || 0)).toLocaleString('en-KE')}`
 const ghost = { ...s.btn, ...s.ghost, padding: '5px 10px' }
 const row = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: `1px solid ${C.border}`, padding: '8px 0' }
 // drugs side by side on wide screens (2-3 columns), one column on a phone; long lists go in pages
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))', columnGap: 16 }
+const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 440px), 1fr))', columnGap: 20 }
 const STOCK_FILTERS = { all: 'All', low: 'Low', expiry: 'Expired / expiring', controlled: 'Controlled', empty: 'Out of stock' }
 const URGENCY = { routine: ['gray', 'Routine'], urgent: ['yellow', 'Urgent'], emergency: ['red', 'Emergency'] }
 
@@ -168,7 +168,7 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
   const [msg, setMsg] = useState('')
   const [filter, setFilter] = useState('all')
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(30)
+  const [pageSize, setPageSize] = useState(24)
   const [movesPage, setMovesPage] = useState(1)
   const current = fixedPlace || (places.some((p) => p.name === place) ? place : places[0]?.name || '')
   const load = useCallback(async () => {
@@ -223,16 +223,16 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
         {paged.items.map((r) => (
           <div key={r.id} style={act?.item.id === r.id ? { gridColumn: '1 / -1' } : undefined}>
             <div style={row}>
-              <DrugPhoto item={photo(r)} name={r.drug_name} size={38} />
-              <div style={{ flex: '1 1 170px', minWidth: 0 }}><b>{r.drug_name}</b>
+              <DrugPhoto item={photo(r)} name={r.drug_name} size={32} />
+              <div style={{ flex: '1 1 140px', minWidth: 0, fontSize: 13.5 }}><b>{r.drug_name}</b>
                 <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 2 }}>
                   {photo(r)?.controlled_drug && <Chip tone="yellow">Controlled</Chip>}
                   {r.exp.expired > 0 && <Chip tone="red">{r.exp.expired} expired</Chip>}
                   {r.exp.soon && <Chip tone="yellow">Expires {dmy(r.exp.next)}</Chip>}
                   {r.bill_patient === false && <Chip>Not charged</Chip>}
                 </div></div>
-              <div style={{ minWidth: 74 }}><b style={{ fontSize: 16, color: Number(r.quantity) < Number(r.par_level) ? C.danger : C.text }}>{Number(r.quantity)}</b>{Number(r.par_level) > 0 && <span style={s.sub}> / {Number(r.par_level)}</span>}</div>
-              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+              <div style={{ minWidth: 64, textAlign: 'right' }}><b style={{ fontSize: 15, color: Number(r.quantity) < Number(r.par_level) ? C.danger : C.text }}>{Number(r.quantity)}</b>{Number(r.par_level) > 0 && <span style={s.sub}> / {Number(r.par_level)}</span>}</div>
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'nowrap', flex: '0 0 auto' }}>
                 <button type="button" aria-label={`Give ${r.drug_name}`} style={{ ...s.btn, ...s.pri, padding: '5px 12px' }} disabled={!(Number(r.quantity) > 0)} onClick={() => { setMsg(''); setAct({ item: r, kind: 'give' }) }}>Give</button>
                 <select aria-label={`More for ${r.drug_name}`} style={{ ...s.input, width: 92, padding: '5px 6px' }} value="" onChange={(e) => { setMsg(''); setAct({ item: r, kind: e.target.value }) }}><option value="">More…</option>{Object.entries(ACTIONS).filter(([k]) => !PHARM_ONLY.includes(k) || isPharm).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
               </div>
@@ -245,7 +245,7 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
           </div>
         ))}
         </div>
-        {shown.length > pageSize || pageSize !== 30 ? <PaginationBar page={paged.page} pageSize={pageSize} total={shown.length} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1) }} pageSizeOptions={[30, 60, 120]} compact /> : null}
+        {shown.length > pageSize || pageSize !== 24 ? <PaginationBar page={paged.page} pageSize={pageSize} total={shown.length} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1) }} pageSizeOptions={[24, 48, 96]} compact /> : null}
         {!shown.length && <div style={s.sub}>{q || filter !== 'all' ? 'Nothing matches.' : isPharm ? 'No drug list yet. Open Drug list and add the standard list for this place.' : 'Nothing here yet. Request drugs from the pharmacy.'}</div>}
       </div>
       {moves.length > 0 && <div style={{ ...s.card, marginTop: 12 }}>
