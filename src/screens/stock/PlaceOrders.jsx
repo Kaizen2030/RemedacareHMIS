@@ -2,6 +2,7 @@
 // serves (a ward's own beds; a department pharmacy's departments; the inpatient pharmacy's admitted patients).
 // Dispensing itself happens in Pharmacy, already working at this place, with the same checks as the main pharmacy.
 import { useEffect, useState } from 'react'
+import PaginationBar, { paginateItems } from '../../components/PaginationBar'
 import supabase from '../../supabase'
 import { C, s } from '../ncd/ui'
 
@@ -41,9 +42,11 @@ export default function PlaceOrders({ hospitalId, place, navigate }) {
     return () => { live = false }
   }, [hospitalId, place, tick])
 
+  const [page, setPage] = useState(1)
   const open = () => { try { localStorage.setItem(STATION_KEY, place.name) } catch { /* private mode */ } navigate?.('/pharmacy') }
   if (rows === undefined) return <div style={{ ...s.card, ...s.sub }} role="status">Loading orders…</div>
   const patients = [...new Map(rows.map((r) => [r.visit_id, r.visit])).values()]
+  const shown = paginateItems(patients, page, 20)
   return (
     <div style={s.card}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
@@ -52,7 +55,8 @@ export default function PlaceOrders({ hospitalId, place, navigate }) {
         <button type="button" style={{ ...s.btn, ...s.pri, padding: '5px 10px' }} onClick={open}>Dispense in Pharmacy</button>
       </div>
       {!rows.length && <div style={s.sub}>No orders waiting for {place.name}.</div>}
-      {patients.map((v) => (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))', columnGap: 16 }}>
+      {shown.items.map((v) => (
         <div key={v.id} style={{ borderTop: `1px solid ${C.border}`, padding: '8px 0' }}>
           <div style={{ fontSize: 13 }}><b>{v.patients?.full_name || 'Patient'}</b> <span style={s.sub}>{[v.ward && v.bed_no ? `${v.ward} · bed ${v.bed_no}` : v.speciality, v.visit_number].filter(Boolean).join(' · ')}</span></div>
           {rows.filter((r) => r.visit_id === v.id).map((r) => (
@@ -63,6 +67,8 @@ export default function PlaceOrders({ hospitalId, place, navigate }) {
           ))}
         </div>
       ))}
+      </div>
+      {patients.length > 20 && <PaginationBar page={shown.page} pageSize={20} total={patients.length} onPageChange={setPage} compact />}
     </div>
   )
 }

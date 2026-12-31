@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { canPerformAction, resolveRole } from '../../access'
+import { newInvoiceNo } from '../../utils/invoiceNumber'
 import supabase from '../../supabase'
 import { useHospital } from '../../context'
 import { canonicalizePrescriptionDrug, findInventoryMatch } from '../../utils/pharmacy'
@@ -54,7 +55,7 @@ const REFERRAL_DEPARTMENTS = [
   { group: 'Women & Children', options: ['Obstetrics & Gynaecology', 'Maternity', 'Paediatrics'] },
   { group: 'Allied Health', options: ['Physiotherapy', 'Nutrition & Dietetics', 'Community Health', 'Dental'] },
   { group: 'Diagnostic', options: ['Laboratory', 'Radiology & Imaging'] },
-  { group: 'Inpatient & Critical Care', options: ['Inpatient / Wards', 'ICU / HDU'] },
+  { group: 'Critical Care', options: ['ICU / HDU'] },
   { group: 'Pharmacy', options: ['Pharmacy'] },
 ]
 
@@ -1001,7 +1002,7 @@ async function selectVisit(visit) {
     patient_id: visit.patient_id,
     patient_name: visit.patients?.full_name || '',
     visit_id: visit.id,
-    invoice_no: `INV-${Date.now().toString().slice(-6)}`,
+    invoice_no: newInvoiceNo(),
     services: stringifyServiceLines([serviceLine]),
     ...unpaid,
     payment_method: paymentMethod,

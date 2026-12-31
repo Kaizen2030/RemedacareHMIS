@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
+import { forgetInsurers, KENYA_INSURERS, mergeInsurers, useInsurers } from '../utils/insurers'
 import SkeletonLoader from '../components/SkeletonLoader'
 import supabase from '../supabase'
 import { useHospital } from '../context'
@@ -82,12 +83,8 @@ const css = {
 /* ═══════════════════════════════════════════════════════════════════════════
  CONSTANTS
 ═══════════════════════════════════════════════════════════════════════════ */
-const INSURERS = [
-  'AAR Insurance','Jubilee Health Insurance','CIC Insurance','Britam Health',
-  'Madison Insurance','Resolution Insurance','Sanlam Kenya','UAP Old Mutual',
-  'Minet Kenya','GA Insurance','Heritage Insurance','ICEA LION',
-  'Pacis Insurance','Pioneer Insurance','Other',
-]
+// the starting list; the screen uses the hospital's full list (utils/insurers.js), with insurers it added
+const INSURERS = [...mergeInsurers(KENYA_INSURERS), 'Other']
 
 const SERVICES = [
   'Outpatient Consultation','Inpatient Admission','Surgical Procedure',
@@ -103,12 +100,12 @@ const INSURER_RULES = {
   'AAR Insurance': { requiresICD10:true, requiresAuth:true, authWindowDays:30, outpatientCap:10000, note:'ICD-10 mandatory. Pre-auth for procedures >KES 5,000.' },
   'Jubilee Health Insurance':{ requiresICD10:true, requiresAuth:true, authWindowDays:45, outpatientCap:15000, note:'Referral letter required for specialist. Pre-auth >KES 10,000.' },
   'CIC Insurance': { requiresICD10:false, requiresAuth:false, authWindowDays:null, outpatientCap:5000, note:'No ICD-10 required. Outpatient capped at KES 5,000/visit.' },
-  'Britam Health': { requiresICD10:true, requiresAuth:true, authWindowDays:60, outpatientCap:12000, note:'Pre-auth mandatory for all inpatient. ICD-10 required.' },
+  'Britam': { requiresICD10:true, requiresAuth:true, authWindowDays:60, outpatientCap:12000, note:'Pre-auth mandatory for all inpatient. ICD-10 required.' },
   'Madison Insurance': { requiresICD10:false, requiresAuth:true, authWindowDays:30, outpatientCap:8000, note:'Pre-auth for surgery. Outpatient limit KES 8,000.' },
   'Resolution Insurance': { requiresICD10:true, requiresAuth:false, authWindowDays:null, outpatientCap:7500, note:'ICD-10 required. No pre-auth for outpatient.' },
-  'Sanlam Kenya': { requiresICD10:false, requiresAuth:true, authWindowDays:45, outpatientCap:10000, note:'Pre-auth for inpatient and surgery.' },
-  'UAP Old Mutual': { requiresICD10:true, requiresAuth:true, authWindowDays:30, outpatientCap:10000, note:'ICD-10 and pre-auth required for all admissions.' },
-  'Minet Kenya': { requiresICD10:false, requiresAuth:true, authWindowDays:60, outpatientCap:9000, note:'Pre-auth required. Broker-managed — allow extra 3 days.' },
+  'Sanlam': { requiresICD10:false, requiresAuth:true, authWindowDays:45, outpatientCap:10000, note:'Pre-auth for inpatient and surgery.' },
+  'Old Mutual': { requiresICD10:true, requiresAuth:true, authWindowDays:30, outpatientCap:10000, note:'ICD-10 and pre-auth required for all admissions.' },
+  'Minet': { requiresICD10:false, requiresAuth:true, authWindowDays:60, outpatientCap:9000, note:'Pre-auth required. Broker-managed — allow extra 3 days.' },
   'ICEA LION': { requiresICD10:true, requiresAuth:true, authWindowDays:30, outpatientCap:8000, note:'Strict ICD-10 and auth. Rejections common for wrong codes.' },
   'Other': { requiresICD10:false, requiresAuth:false, authWindowDays:null, outpatientCap:null, note:'Verify requirements directly with insurer.' },
 }
@@ -117,7 +114,7 @@ const DEFAULT_DOCUMENT_REQUIREMENTS = {
   'Jubilee Health Insurance': ['Claim form', 'Original receipts', 'Discharge summary'],
   'AAR Insurance': ['Pre-auth letter', 'Itemized bill', 'Clinical notes'],
   'CIC Insurance': ['Claim form', 'Itemized invoice'],
-  'Britam Health': ['Pre-auth letter', 'Clinical notes', 'Discharge summary'],
+  'Britam': ['Pre-auth letter', 'Clinical notes', 'Discharge summary'],
 }
 
 const DEFAULT_TARIFF_GUIDE = {
@@ -247,6 +244,7 @@ function normalizeInsuranceConfig(raw = {}) {
     tariffGuide: raw.tariffGuide && typeof raw.tariffGuide === 'object' ? raw.tariffGuide : DEFAULT_TARIFF_GUIDE,
     documentRequirements: raw.documentRequirements && typeof raw.documentRequirements === 'object' ? raw.documentRequirements : DEFAULT_DOCUMENT_REQUIREMENTS,
     drgGrouping: raw.drgGrouping && typeof raw.drgGrouping === 'object' ? raw.drgGrouping : DEFAULT_DRG_MAP,
+    insurers: Array.isArray(raw.insurers) ? raw.insurers.map((x) => String(x || '').trim()).filter(Boolean) : [],
   }
 }
 
@@ -390,6 +388,8 @@ const ALLOWED_STATUSES = ['Draft','Pending','Pre-auth','Submitted','Under Review
 ═══════════════════════════════════════════════════════════════════════════ */
 export default function InsuranceClaims() {
   const { hospitalId, userRole } = useHospital()
+  const hospitalInsurers = useInsurers(hospitalId)
+  const [newInsurer, setNewInsurer] = useState('')
   const isAdmin = ['Admin','admin'].includes(userRole || '')
 
   // Core state
@@ -728,6 +728,8 @@ export default function InsuranceClaims() {
     }
     setInsuranceConfig(payload)
     setConfigSaving(false)
+    forgetInsurers(hospitalId)
+    window.dispatchEvent(new Event('remedacare:insurers_changed'))
     notifySuccess('Insurance configuration saved.')
     return true
   }
@@ -911,7 +913,7 @@ export default function InsuranceClaims() {
     return matchDate && matchStatus && matchInsurer && matchSearch
   })
 
-  const insurerOptions = [...new Set([...INSURERS, ...records.map(r => r.insurer).filter(Boolean)])]
+  const insurerOptions = [...mergeInsurers(hospitalInsurers, records.map(r => r.insurer)), 'Other']
   const importedRefs = new Set(records.map(r => getInvoiceRef(r)).filter(Boolean))
 
   /* ── Stats ─────────────────────────────────────────────────────────────── */
@@ -1939,7 +1941,7 @@ export default function InsuranceClaims() {
               <div>
                 <label style={css.lbl}>Insurer *</label>
                 <select style={{...css.input,cursor:'pointer'}} value={f.insurer} onChange={e => sf({insurer:e.target.value})}>
-                  {INSURERS.map(i => <option key={i}>{i}</option>)}
+                  {insurerOptions.map(i => <option key={i}>{i}</option>)}
                 </select>
               </div>
             </div>
@@ -2330,6 +2332,17 @@ export default function InsuranceClaims() {
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'12px'}}>
               <div style={css.modalH}>Payer Setup</div>
               <button style={{...css.btn,...css.btnGhost,padding:'5px 10px'}} onClick={() => setShowConfigModal(false)}>Close</button>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'end', flexWrap: 'wrap', marginBottom: 12 }}>
+              <div style={{ flex: '1 1 240px' }}>
+                <label style={css.lbl} htmlFor="ins-new">Add an insurer or scheme this hospital takes</label>
+                <input id="ins-new" style={css.input} placeholder="e.g. Kenya Ports Authority scheme" value={newInsurer} onChange={e => setNewInsurer(e.target.value)} />
+              </div>
+              <button type="button" style={{...css.btn,...css.btnPri}} disabled={configSaving || !newInsurer.trim()} onClick={async () => {
+                const name = newInsurer.trim()
+                if (await saveInsuranceConfig({ ...insuranceConfig, insurers: [...new Set([...(insuranceConfig.insurers || []), name])] })) { setNewInsurer(''); setTariffUploadInsurer(name) }
+              }}>Add insurer</button>
+              <span style={{ fontSize: 12, color: '#667085', flex: '1 1 100%' }}>It then shows in registration, Pays by, billing and pharmacy. {(insuranceConfig.insurers || []).length ? `Added here: ${insuranceConfig.insurers.join(', ')}.` : ''}</span>
             </div>
             <div style={css.grid2}>
               <div>

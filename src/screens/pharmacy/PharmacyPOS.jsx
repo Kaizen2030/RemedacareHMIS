@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useHospital } from '../../context'
+import { useInsurers } from '../../utils/insurers'
 import { matchesDrugSearch } from '../../utils/pharmacy'
 import { parseWorkflowInvoiceNote } from '../../utils/workflowBilling'
 import { pharmacyCdsAlerts } from '../../utils/cds'
@@ -15,24 +17,9 @@ function parseServices(services) {
   }
 }
 
-const PAYMENT_OPTIONS = [
-  'Cash',
-  'M-Pesa',
-  'Credit',
-  'Insurance',
-  'SHA',
-  'SHA (Social Health Authority)',
-  'AAR Insurance',
-  'Jubilee Insurance',
-  'Britam',
-  'CIC Insurance',
-  'APA Insurance',
-  'Sanlam',
-  'Old Mutual',
-  'NHIF',
-  'Corporate Scheme',
-  'Other',
-]
+// cash, credit and SHA; the insurers come from the hospital's one insurer list (utils/insurers.js)
+const BASE_PAYMENT_OPTIONS = ['Cash', 'M-Pesa', 'Credit', 'SHA (Social Health Authority)']
+const paymentOptionsWith = (insurers) => [...new Set([...BASE_PAYMENT_OPTIONS, ...insurers, 'Other'])]
 
 function normalizePaymentMethod(method) {
   const normalized = String(method || '').trim()
@@ -97,6 +84,7 @@ function RejectModal({ state, onClose, onConfirm, saving, css }) {
 }
 
 function ReleaseModal({ state, getRxMeta, hospitalName, pharmacistName, pharmacyStaff, inventory, onClose, onConfirm, saving, canReleaseDrugs, css, C, Badge, formatKES, getStaffRoleLabel }) {
+  const PAYMENT_OPTIONS = paymentOptionsWith(useInsurers(useHospital()?.hospitalId))
   const reviewItems = useMemo(() => {
     if (!state) return []
     if (state.group?.drugs?.length) {

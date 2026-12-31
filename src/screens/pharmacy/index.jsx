@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useInsurers } from '../../utils/insurers'
 import { canPerformAction } from '../../access'
+import { newInvoiceNo } from '../../utils/invoiceNumber'
 import supabase from '../../supabase'
 import { fetchAll } from '../../utils/fetchAll'
 import { useHospital } from '../../context'
@@ -26,7 +28,7 @@ import PharmacyStockPanel from './PharmacyStockPanel'
 import { notifySentToCashier, unpaidInvoiceFields } from '../../utils/payments/invoices'
 import { drName, visitPayer } from '../../utils/payer'
 import { buildQuoteMap, checkPaidQuoteMatches, findQuoteFor, QUOTE_NOTE_PATTERN, QUOTE_PREFIX, quoteState } from '../../utils/pharmacyQuotes'
-import { loadHospitalInteractions, pharmacyCdsAlerts, runCds } from '../../utils/cds'
+import { loadHospitalInteractions, patientSafetyFacts, pharmacyCdsAlerts, runCds } from '../../utils/cds'
 import { notifyError, notifyFromLegacyAlert, notifyInfo, notifySuccess, notifyWarning } from '../../notifications'
 import { openConfirmDialog } from '../../confirmDialog'
 import { controlledShortfalls, fefoIssue, recordControlledIssues, satelliteDispense } from '../../utils/pharmacyDispense'
@@ -35,24 +37,9 @@ import { MAIN, nearestPharmacy, satelliteInventory, servesGroup } from '../../ut
 // Ward medicines and the full prescription list, opened inside Pharmacy so the pharmacist works in one screen.
 const Prescriptions = lazy(() => import('../Prescriptions'))
 
-const PAYMENT_OPTIONS = [
-  'Cash',
-  'M-Pesa',
-  'Credit',
-  'Insurance',
-  'SHA',
-  'SHA (Social Health Authority)',
-  'AAR Insurance',
-  'Jubilee Insurance',
-  'Britam',
-  'CIC Insurance',
-  'APA Insurance',
-  'Sanlam',
-  'Old Mutual',
-  'NHIF',
-  'Corporate Scheme',
-  'Other',
-]
+// cash, credit and SHA; the insurers come from the hospital's one insurer list (utils/insurers.js)
+const BASE_PAYMENT_OPTIONS = ['Cash', 'M-Pesa', 'Credit', 'SHA (Social Health Authority)']
+const paymentOptionsWith = (insurers) => [...new Set([...BASE_PAYMENT_OPTIONS, ...insurers, 'Other'])]
 
 const NON_INSURANCE = ['Cash', 'M-Pesa']
 const SHA_METHOD = 'SHA (Social Health Authority)'
@@ -303,6 +290,7 @@ function RejectModal({ state, onClose, onConfirm, saving }) {
 }
 
 function ReleaseModal({ state, getRxMeta, hospitalName, pharmacistName, pharmacyStaff, inventory, onClose, onConfirm, saving }) {
+  const PAYMENT_OPTIONS = paymentOptionsWith(useInsurers(useHospital()?.hospitalId))
   const reviewItems = useMemo(() => {
     if (!state) return []
     if (state.group?.drugs?.length) {
@@ -1206,7 +1194,7 @@ function SubstituteModal({ rx, group, inventory, busy, onClose, onSave }) {
   // Same safety checks as release: allergy (with drug classes, so penicillin catches amoxicillin), age, pregnancy.
   const safety = useMemo(() => {
     if (!pick) return []
-    const alerts = runCds({ rows: [{ drug_name: [pick.drug_name, pick.generic_name].filter(Boolean).join(' '), dosage: dose.dosage, frequency: dose.frequency }], activeMeds: (group?.drugs || []).filter(other => other.id !== rx.id && getRxStatus(other) !== 'Rejected').map(other => other.drug_name), patient: { weight_kg: group?.latestVitals?.weight_kg, allergies: group?.allergies, age: group?.age, gender: group?.gender } })
+    const alerts = runCds({ rows: [{ drug_name: [pick.drug_name, pick.generic_name].filter(Boolean).join(' '), dosage: dose.dosage, frequency: dose.frequency }], activeMeds: (group?.drugs || []).filter(other => other.id !== rx.id && getRxStatus(other) !== 'Rejected').map(other => other.drug_name), patient: { weight_kg: group?.latestVitals?.weight_kg, allergies: group?.allergies, age: group?.age, gender: group?.gender, pregnancy_status: group?.pregnancyStatus }, labs: group?.labs || {} })
       .filter(alert => alert.severity !== 'info')
     if (!alerts.some(alert => alert.rule.startsWith('allergy')) && group?.allergies && matchesAllergyDrug(group.allergies, pick.drug_name, pick.generic_name)) {
       alerts.unshift({ rule: 'allergy', severity: 'danger', message: `Patient allergy recorded: ${group.allergies}` })
@@ -1331,6 +1319,24 @@ export default function Pharmacy() {
   const [stewardshipInterventions, setStewardshipInterventions] = useState([])
   const [stewardshipSchemaReady, setStewardshipSchemaReady] = useState(true)
   const [latestVitalsByVisit, setLatestVitalsByVisit] = useState({})
+  // pregnancy (from the doctor's consultation) and kidney / potassium results, so the counter checks what consultation checked
+  const [safetyByPatient, setSafetyByPatient] = useState({})
+  const safetyIdsKey = useMemo(() => [...new Set((prescriptions || []).filter(rx => ['Pending', 'Approved'].includes(getRxStatus(rx))).map(rx => rx.patient_id).filter(Boolean))].sort().join(','), [prescriptions])
+  useEffect(() => {
+    const ids = safetyIdsKey ? safetyIdsKey.split(',') : []
+    if (!hospitalId || !ids.length) { setSafetyByPatient({}); return }
+    let live = true
+    ;(async () => {
+      const since = new Date(Date.now() - 270 * 86400000).toISOString()
+      const [consults, labs] = await Promise.all([
+        supabase.from('consultations').select('patient_id, pregnancy_status, created_at').eq('hospital_id', hospitalId).in('patient_id', ids.slice(0, 300)).gte('created_at', since).order('created_at', { ascending: false }).limit(1000),
+        supabase.from('lab_tests').select('patient_id, result_json, created_at').eq('hospital_id', hospitalId).in('patient_id', ids.slice(0, 300)).gte('created_at', since).order('created_at', { ascending: false }).limit(2000),
+      ])
+      if (!live) return
+      setSafetyByPatient(patientSafetyFacts(consults.error ? [] : consults.data, labs.error ? [] : labs.data))
+    })().catch(() => {})
+    return () => { live = false }
+  }, [hospitalId, safetyIdsKey])
   const [loading, setLoading] = useState(true)
   const [nowTick, setNowTick] = useState(Date.now())
   const [rxSearch, setRxSearch] = useState('')
@@ -1768,6 +1774,8 @@ export default function Pharmacy() {
           patientId: rx.patients?.id || rx.patient_id || null,
           whatsappUrl: rx.patients?.phone ? `https://wa.me/${formatKenyanPhoneForWhatsApp(rx.patients.phone)}` : null,
           latestVitals: latestVitalsByVisit[rx.visit_id] || null,
+          pregnancyStatus: safetyByPatient[rx.patient_id]?.pregnancy_status || null,
+          labs: safetyByPatient[rx.patient_id]?.labs || {},
           payer: visitPayer(rx.visits, rx.patients),
           amrAlertCount: 0,
           drugs: [],
@@ -1793,7 +1801,7 @@ export default function Pharmacy() {
       const bLatest = Math.max(...b.drugs.map(rx => new Date(rx.created_at || 0).getTime()))
       return bLatest - aLatest
     })
-  }, [latestVitalsByVisit, nowTick, prescriptions, stewardshipAlerts])
+  }, [latestVitalsByVisit, nowTick, prescriptions, stewardshipAlerts, safetyByPatient])
 
   // The main pharmacy sees every patient; a patient whose ward or department has its own pharmacy is marked with it.
   const grouped = useMemo(() => {
@@ -2401,7 +2409,7 @@ export default function Pharmacy() {
     const patientId = releaseModal.group?.patientId || selectedItems[0]?.rx?.patient_id || null
     const visitId = releaseModal.group?.visitId || selectedItems[0]?.rx?.visit_id || null
     const receiptNumber = `RX-${Date.now().toString().slice(-8)}`
-    const invoiceNo = `INV-${Date.now().toString().slice(-6)}`
+    const invoiceNo = newInvoiceNo()
     const items = selectedItems.map(item => {
       const unitPrice = Number(item.inventoryItem.selling_price || 0)
       const total = unitPrice * item.quantity

@@ -457,7 +457,7 @@ function AppShell() {
   }, [routerNavigate])
 
   const handleSignedOut = useCallback(() => {
-    setDepartmentsOpen(false)
+    // (the departments menu closes with the app shell)
     routerNavigate('/dashboard', { replace: true, state: null })
   }, [routerNavigate])
 

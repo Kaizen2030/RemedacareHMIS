@@ -144,6 +144,8 @@ export function resolveRole(role) {
   if (alias) return ROLE_ALIASES[alias]
   const job = jobTitleInfo(role)   // any title from the hospital job catalogue
   if (job) return job.access
+  // cleaners, porters, drivers... get no patient records, even with "lab" or "ward" in the title
+  if (/clean|porter|driver|security|guard|cook|kitchen|laundry|messenger|gardener|househelp|housekeep|\bit\b|\bict\b|engineer|artisan|plumber|electrician|store ?keeper/.test(lower)) return 'Support Staff'
   if (/radiograph|sonograph|imaging|mammograph/.test(lower)) return 'Radiographer'
   if (/physio|therapist|dietit|nutritionist|psycholog|counsel|paramedic|optomet|audiolog/.test(lower)) return 'Allied Clinical'
   if (lower.includes('doctor') || lower.includes('physician') ||
@@ -155,8 +157,7 @@ export function resolveRole(role) {
     return 'Nurse'
   if (lower.includes('pharma'))
     return 'Pharmacist'
-  if (lower.includes('lab') || lower.includes('technician') ||
-      lower.includes('mlt'))
+  if (/\blab\b|laborator|\bmlt\b|medical technolog/.test(lower))
     return 'Lab Technician'
   if (lower.includes('account') || lower.includes('finance') ||
       lower.includes('cashier') || lower.includes('billing'))
@@ -164,9 +165,10 @@ export function resolveRole(role) {
   if (lower.includes('reception') || lower.includes('front desk') ||
       lower.includes('coordinator'))
     return 'Receptionist'
-  if (lower.includes('admin'))
+  // full Admin only for the hospital / system administrator, never "Admin Clerk" or "Administrative Assistant"
+  if (/^(hospital |system |super ?|medical )?admin(istrator)?$/.test(lower))
     return 'Admin'
-  return 'Receptionist'
+  return 'Support Staff'   // a title nobody recognises gets the least access; HR can set the right role
 }
 
 export function canAccessScreen(role, path) {

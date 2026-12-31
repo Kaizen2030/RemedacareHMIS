@@ -1,5 +1,7 @@
 import { Children, cloneElement, isValidElement, useEffect, useId, useMemo, useState } from 'react'
+import { useInsurers } from '../utils/insurers'
 import { QRCodeSVG } from 'qrcode.react'
+import { newInvoiceNo } from '../utils/invoiceNumber'
 import { renderToStaticMarkup } from 'react-dom/server'
 import supabase from '../supabase'
 import { useHospital } from '../context'
@@ -62,6 +64,7 @@ const RANGE_WORDS = { today: 'today', week: 'this week', '2weeks': 'in 2 weeks',
 
 export default function Patients() {
  const { hospitalId, userRole, departments: configuredDepartments = [], navigate } = useHospital()
+ const insurerList = useInsurers(hospitalId)
  const isAdmin = ['Admin', 'admin'].includes(userRole || '')
  const canRegister = canPerformAction(userRole, 'register_patient')
  const phone = useNarrow(720)
@@ -757,7 +760,7 @@ const { data: visitInvoice, error: invoiceErr } = await supabase.from('invoices'
   patient_id: patientId,
   visit_id: createdVisit?.id || null,
   patient_name: regForm.full_name || selectedPatient?.full_name,
-  invoice_no: `INV-${Date.now().toString().slice(-6)}`,
+  invoice_no: newInvoiceNo(),
   services: stringifyServiceLines([
    createServiceLine({
     label: `${visitForm.visit_type} Consultation Fee`,
@@ -1168,11 +1171,12 @@ const referWard = wards.find(w => w.id === refer_ward)
  await supabase.from('beds').update({ status:'Free', patient_id:null, visit_id:null, admitted_at:null })
  .eq('patient_id', showPharmacy.patient_id).eq('hospital_id', hospitalId)
  // Assign new bed — only if it's still Free
- const { error: bedErr } = await supabase.from('beds').update({
+ const { data: tookBed, error: bedErr } = await supabase.from('beds').update({
  status:'Occupied', patient_id:showPharmacy.patient_id,
  visit_id:showPharmacy.id, admitted_at:new Date().toISOString(),
- }).eq('id', bed_id).eq('hospital_id', hospitalId)
+ }).eq('id', bed_id).eq('hospital_id', hospitalId).is('patient_id', null).select('id')
  if (bedErr) { notifyError('Visit saved but bed assignment failed: ' + bedErr.message) }
+ else if (!tookBed?.length) { notifyWarning('Visit saved, but that bed was just taken. Give the patient a bed in Wards.') }
 
  // ── Create admission record (with duplicate guard) ───────────────────
  const { data: existingAdm } = await supabase
@@ -2113,7 +2117,7 @@ const referWard = wards.find(w => w.id === refer_ward)
     <Fld label="Insurer Name">
      <select style={s.input} value={regForm.insurer_name || regForm.insurance || ''} onChange={e=>setRegForm({...regForm,insurer_name:e.target.value,insurance:e.target.value})}>
       <option value="">None</option>
-      {['SHA','NHIF','AAR','Jubilee Insurance','CIC Insurance','Resolution Insurance','Britam','Madison Insurance','Other'].map(ins=><option key={ins}>{ins}</option>)}
+      {[...new Set(['SHA', ...insurerList, ...((regForm.insurer_name || regForm.insurance) && !/^nhif$/i.test(regForm.insurer_name || regForm.insurance) ? [regForm.insurer_name || regForm.insurance] : []), 'Other'])].map(ins=><option key={ins}>{ins}</option>)}
      </select>
     </Fld>
     <Fld label="Insurance Member Number">

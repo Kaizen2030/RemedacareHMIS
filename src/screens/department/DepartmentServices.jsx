@@ -1,6 +1,7 @@
 // Department services and prices (charge_codes with this department), the "Services done today" picker used in the
 // Review patient panel, and billing of those services onto an unpaid invoice that the cashier collects.
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { newInvoiceNo } from '../../utils/invoiceNumber'
 import supabase from '../../supabase'
 import { notifyError } from '../../notifications'
 import { serviceCode, suggestedServices } from '../../data/departmentServices'
@@ -41,7 +42,7 @@ export async function billDepartmentServices({ hospitalId, visit, department, se
   const total = lines.reduce((sum, l) => sum + Number(l.total || 0), 0)
   const { error } = await supabase.from('invoices').insert({
     hospital_id: hospitalId, patient_id: visit.patient_id, patient_name: visit.patients?.full_name || visit.patient_name || '', visit_id: visit.id,
-    invoice_no: `INV-${Date.now().toString().slice(-6)}`, services: stringifyServiceLines(lines), ...unpaidInvoiceFields(total),
+    invoice_no: newInvoiceNo(), services: stringifyServiceLines(lines), ...unpaidInvoiceFields(total),
     payment_method: payMethod, insurer: insurerFor(payMethod),
     notes: buildWorkflowInvoiceNote({ source: SERVICE_SOURCES.PROCEDURE, sourceId: consultationId, visitId: visit.id, summary: (isInpatientVisit(visit) ? runningBillSummary : (x) => x)(`${department}: ${chosen.map((s) => s.name).join(', ')}`.slice(0, 200)) }),
   })

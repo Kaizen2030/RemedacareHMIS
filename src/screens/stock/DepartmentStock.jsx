@@ -11,6 +11,7 @@ import { C, Chip, s } from '../ncd/ui'
 import { PHARMACY_PLACES } from '../../data/hospitalWorkforce'
 import { BILL_LABEL, MAIN, MOVE_LABEL, expiryState, flowCsv, flowTotals, missingOf, stockError } from '../../utils/departmentStock'
 import PlaceDrugList, { addStandardList, fillFromMain, mainStockOf } from './PlaceDrugList'
+import PaginationBar, { paginateItems } from '../../components/PaginationBar'
 import { listKeyFor, PHARMACY_LISTS, setupPlan } from '../../data/pharmacyLists'
 
 const hm = (v) => (v ? new Date(v).toLocaleString('en-KE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—')
@@ -18,6 +19,9 @@ const dmy = (v) => new Date(v).toLocaleDateString('en-KE', { day: '2-digit', mon
 const kes = (v) => `KES ${Math.round(Number(v || 0)).toLocaleString('en-KE')}`
 const ghost = { ...s.btn, ...s.ghost, padding: '5px 10px' }
 const row = { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: `1px solid ${C.border}`, padding: '8px 0' }
+// drugs side by side on wide screens (2-3 columns), one column on a phone; long lists go in pages
+const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))', columnGap: 16 }
+const STOCK_FILTERS = { all: 'All', low: 'Low', expiry: 'Expired / expiring', controlled: 'Controlled', empty: 'Out of stock' }
 const URGENCY = { routine: ['gray', 'Routine'], urgent: ['yellow', 'Urgent'], emergency: ['red', 'Emergency'] }
 
 /** Names for patient ids (movements keep only the id). */
@@ -162,12 +166,16 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
   const [form, setForm] = useState('')       // request | send
   const [undo, setUndo] = useState(null)     // { id, reason }
   const [msg, setMsg] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(30)
+  const [movesPage, setMovesPage] = useState(1)
   const current = fixedPlace || (places.some((p) => p.name === place) ? place : places[0]?.name || '')
   const load = useCallback(async () => {
     if (!current) return
     const [w, m] = await Promise.all([
       supabase.from('ward_stock').select('*, ward_stock_batches(batch_number, expiry_date, quantity)').eq('hospital_id', hospitalId).eq('ward', current).order('drug_name'),
-      supabase.from('ward_stock_moves').select('*, ward_stock!inner(ward, drug_name)').eq('hospital_id', hospitalId).eq('ward_stock.ward', current).order('created_at', { ascending: false }).limit(25),
+      supabase.from('ward_stock_moves').select('*, ward_stock!inner(ward, drug_name)').eq('hospital_id', hospitalId).eq('ward_stock.ward', current).order('created_at', { ascending: false }).limit(200),
     ])
     if (w.error) { setErr(stockError(w.error)); return }
     setRows((w.data || []).map((r) => ({ ...r, exp: expiryState(r.ward_stock_batches) })))
@@ -178,7 +186,17 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
   const done = (m) => { setAct(null); setForm(''); setUndo(null); setMsg(m); void load() }
   const photo = (r) => meds.find((x) => x.id === r.inventory_id)
   const low = rows.filter((r) => r.active !== false && Number(r.quantity) < Number(r.par_level))
-  const shown = rows.filter((r) => (Number(r.quantity) > 0 || Number(r.par_level) > 0) && (!q.trim() || matchesDrugSearch(q, r)))
+  const pass = {
+    all: () => true,
+    low: (r) => r.active !== false && Number(r.quantity) < Number(r.par_level),
+    expiry: (r) => r.exp.expired > 0 || r.exp.soon,
+    controlled: (r) => Boolean(photo(r)?.controlled_drug),
+    empty: (r) => !(Number(r.quantity) > 0),
+  }[filter] || (() => true)
+  const shown = rows.filter((r) => (Number(r.quantity) > 0 || Number(r.par_level) > 0) && (!q.trim() || matchesDrugSearch(q, r)) && pass(r))
+  const paged = paginateItems(shown, page, pageSize)
+  const movesPaged = paginateItems(moves, movesPage, 25)
+  useEffect(() => { setPage(1) }, [q, filter, current])
   async function undoGive() {
     setErr('')
     const { error } = await supabase.rpc('dept_undo_give', { p_move: undo.id, p_reason: undo.reason, p_name: myName || null })
@@ -191,6 +209,7 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
       <div style={{ ...s.card, display: 'flex', gap: 8, alignItems: 'end', flexWrap: 'wrap', marginBottom: 12 }}>
         {!fixedPlace && <div style={{ flex: '0 1 220px' }}><label style={s.label} htmlFor="st-place">Place</label><select id="st-place" style={s.input} value={current} onChange={(e) => { setPlace(e.target.value); savePlace(e.target.value); setAct(null); setForm(''); setMsg('') }}>{places.map((p) => <option key={p.id} value={p.name}>{p.name}{p.kind === 'satellite' ? ' (pharmacy)' : ''}</option>)}</select></div>}
         <div style={{ flex: '0 1 220px' }}><input aria-label="Search stock" placeholder="Search drug" style={s.input} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div style={{ flex: '0 1 170px' }}><select aria-label="Show" style={s.input} value={filter} onChange={(e) => setFilter(e.target.value)}>{Object.entries(STOCK_FILTERS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
         <button type="button" style={{ ...s.btn, ...s.pri }} onClick={() => setForm('request')}>Request drugs{low.length ? ` (${low.length} low)` : ''}</button>
         <button type="button" style={{ ...s.btn, ...s.ghost }} onClick={() => setForm('send')}>{isPharm ? 'Send drugs' : 'Return or lend'}</button>
         {isPharm && <button type="button" style={{ ...s.btn, ...s.ghost }} onClick={() => { setMsg(''); setForm(form === 'list' ? '' : 'list') }}>Drug list</button>}
@@ -199,9 +218,10 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
       {(form === 'request' || form === 'send') && <MoveForm key={form + current} mode={form} hospitalId={hospitalId} places={places} meds={meds} place={current} isPharm={isPharm} myName={myName} setErr={setErr} onDone={done} onCancel={() => setForm('')}
         start={form === 'request' ? low.map((r) => ({ inventory_id: r.inventory_id, drug_name: r.drug_name, quantity: String(Number(r.par_level) - Number(r.quantity)) })) : []} />}
       <div style={s.card}>
-        <h2 style={s.h2}>In stock</h2>
-        {shown.map((r) => (
-          <div key={r.id}>
+        <h2 style={s.h2}>In stock <span style={{ ...s.sub, fontWeight: 400 }}>{shown.length} drug{shown.length === 1 ? '' : 's'}{low.length ? ` · ${low.length} low` : ''}</span></h2>
+        <div style={grid}>
+        {paged.items.map((r) => (
+          <div key={r.id} style={act?.item.id === r.id ? { gridColumn: '1 / -1' } : undefined}>
             <div style={row}>
               <DrugPhoto item={photo(r)} name={r.drug_name} size={38} />
               <div style={{ flex: '1 1 170px', minWidth: 0 }}><b>{r.drug_name}</b>
@@ -224,11 +244,13 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
             </div>}
           </div>
         ))}
-        {!shown.length && <div style={s.sub}>{q ? 'Nothing matches.' : isPharm ? 'No drug list yet. Open Drug list and add the standard list for this place.' : 'Nothing here yet. Request drugs from the pharmacy.'}</div>}
+        </div>
+        {shown.length > pageSize || pageSize !== 30 ? <PaginationBar page={paged.page} pageSize={pageSize} total={shown.length} onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1) }} pageSizeOptions={[30, 60, 120]} compact /> : null}
+        {!shown.length && <div style={s.sub}>{q || filter !== 'all' ? 'Nothing matches.' : isPharm ? 'No drug list yet. Open Drug list and add the standard list for this place.' : 'Nothing here yet. Request drugs from the pharmacy.'}</div>}
       </div>
       {moves.length > 0 && <div style={{ ...s.card, marginTop: 12 }}>
         <h2 style={s.h2}>Latest here</h2>
-        {moves.map((m) => (
+        {movesPaged.items.map((m) => (
           <div key={m.id} style={{ ...row, fontSize: 12.5, opacity: m.reversed_by ? 0.6 : 1 }}>
             <span style={{ ...s.sub, minWidth: 96 }}>{hm(m.created_at)}</span>
             <span style={{ flex: '1 1 200px' }}><b>{MOVE_LABEL[m.kind]} {Number(m.quantity)}</b> {m.ward_stock?.drug_name}{[names[m.patient_id] || m.patient_label, m.performed_by_name && `by ${m.performed_by_name}`, m.reference, m.reason].filter(Boolean).map((x) => ` · ${x}`).join('')}</span>
@@ -237,6 +259,7 @@ export function StockTab({ hospitalId, places, meds, isPharm, myName, me, setErr
             {undo?.id === m.id && <span style={{ display: 'flex', gap: 6, flex: '1 1 260px' }}><input aria-label="Why undo" placeholder="Why?" style={s.input} value={undo.reason} onChange={(e) => setUndo({ ...undo, reason: e.target.value })} /><button type="button" style={{ ...s.btn, ...s.danger }} disabled={!undo.reason.trim()} onClick={undoGive}>Undo</button></span>}
           </div>
         ))}
+        {moves.length > 25 && <PaginationBar page={movesPaged.page} pageSize={25} total={moves.length} onPageChange={setMovesPage} compact />}
       </div>}
     </div>
   )
@@ -250,8 +273,10 @@ export function RequestsTab({ hospitalId, places, meds, isPharm, myName, me, set
   const [note, setNote] = useState({})
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState('')
+  const [openPage, setOpenPage] = useState(1)
+  const [pastPage, setPastPage] = useState(1)
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('ward_topup_requests').select('*').eq('hospital_id', hospitalId).order('requested_at', { ascending: false }).limit(150)
+    const { data, error } = await supabase.from('ward_topup_requests').select('*').eq('hospital_id', hospitalId).order('requested_at', { ascending: false }).limit(500)
     if (error) { setErr(stockError(error)); return }
     setRows(data || []); setNames(await patientNames((data || []).map((r) => r.patient_id)))
   }, [hospitalId, setErr])
@@ -260,7 +285,9 @@ export function RequestsTab({ hospitalId, places, meds, isPharm, myName, me, set
   const rank = { emergency: 0, urgent: 1, routine: 2 }
   const mine = (r) => !onlyPlace || [r.ward, r.from_location].some((n) => String(n || '').toLowerCase() === onlyPlace.toLowerCase())
   const open = rows.filter((r) => mine(r) && ['requested', 'issued'].includes(r.status)).sort((a, b) => rank[a.urgency] - rank[b.urgency] || new Date(a.requested_at) - new Date(b.requested_at))
-  const past = rows.filter((r) => mine(r) && !['requested', 'issued'].includes(r.status)).slice(0, 20)
+  const past = rows.filter((r) => mine(r) && !['requested', 'issued'].includes(r.status))
+  const openPaged = paginateItems(open, openPage, 10)
+  const pastPaged = paginateItems(past, pastPage, 20)
   const key = (r, l) => `${r.id}:${r.status}:${l.inventory_id}`
   async function run(r, fn, args, ok) {
     setErr(''); setMsg(''); setBusy(r.id)
@@ -272,7 +299,7 @@ export function RequestsTab({ hospitalId, places, meds, isPharm, myName, me, set
   return (
     <div>
       {msg && <div role="status" style={s.ok}>{msg}</div>}
-      {open.map((r) => {
+      {openPaged.items.map((r) => {
         const asked = r.status === 'requested'
         const canIssue = asked && (isPharmacy(r.from_location) ? isPharm : true)
         const canReceive = !asked && (!isPharmacy(r.ward) || isPharm)
@@ -304,10 +331,12 @@ export function RequestsTab({ hospitalId, places, meds, isPharm, myName, me, set
           </div>
         )
       })}
+      {open.length > 10 && <PaginationBar page={openPaged.page} pageSize={10} total={open.length} onPageChange={setOpenPage} compact />}
       {!open.length && <div style={{ ...s.card, ...s.sub }}>No open requests.</div>}
-      {past.length > 0 && <div style={{ ...s.card, marginTop: 12 }}><h2 style={s.h2}>Finished</h2>{past.map((r) => (
+      {past.length > 0 && <div style={{ ...s.card, marginTop: 12 }}><h2 style={s.h2}>Finished</h2>{pastPaged.items.map((r) => (
         <div key={r.id} style={{ ...row, fontSize: 12.5 }}><span style={{ ...s.sub, minWidth: 96 }}>{hm(r.received_at || r.requested_at)}</span><span style={{ flex: '1 1 220px' }}><b>{r.from_location || MAIN} → {r.ward}</b> · {r.lines.map((l) => `${l.drug_name} × ${Number(l.received ?? l.issued ?? 0)}`).join(', ')}{r.cancel_reason ? ` · ${r.cancel_reason}` : ''}</span>
-          <Chip tone={r.status === 'cancelled' ? 'gray' : r.shortage ? 'red' : 'green'}>{r.status === 'cancelled' ? 'Cancelled' : r.shortage ? 'Arrived short' : 'Arrived'}</Chip></div>))}</div>}
+          <Chip tone={r.status === 'cancelled' ? 'gray' : r.shortage ? 'red' : 'green'}>{r.status === 'cancelled' ? 'Cancelled' : r.shortage ? 'Arrived short' : 'Arrived'}</Chip></div>))}
+        {past.length > 20 && <PaginationBar page={pastPaged.page} pageSize={20} total={past.length} onPageChange={setPastPage} compact />}</div>}
     </div>
   )
 }

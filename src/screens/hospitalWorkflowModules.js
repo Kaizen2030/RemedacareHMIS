@@ -20,7 +20,7 @@ const clinicalRoles = ['Admin', 'Doctor', 'Nurse']
 
 export const HOSPITAL_WORKFLOW_MODULES = {
   theatre: {
-    code: 'theatre', title: 'Operation Theatre', recordLabel: 'Surgery case', description: 'Patient-linked theatre scheduling with room conflict checks and an operative checklist.', patientMode: 'required', requiresVisit: true, visitRouting: { Open: { status: 'Theatre', speciality: 'Theatre / Surgery' }, 'In Progress': { status: 'Theatre', speciality: 'Theatre / Surgery' }, Completed: { status: 'Admitted', speciality: 'Inpatient / Wards' } }, roles: clinicalRoles, titleField: 'case_reference', statuses: ['Open', 'In Progress', 'Completed', 'Cancelled'],
+    code: 'theatre', title: 'Operation Theatre', recordLabel: 'Surgery case', description: 'Patient-linked theatre scheduling with room conflict checks and an operative checklist.', patientMode: 'required', requiresVisit: true, visitRouting: { Open: { status: 'Theatre', speciality: 'Theatre / Surgery' }, 'In Progress': { status: 'Theatre', speciality: 'Theatre / Surgery' }, Completed: { status: 'Admitted', speciality: 'Surgery' } }, roles: clinicalRoles, titleField: 'case_reference', statuses: ['Open', 'In Progress', 'Completed', 'Cancelled'],
     initialValues: { checklist_sign_in: 'No', checklist_time_out: 'No', checklist_sign_out: 'No' },
     prepareDetails: (details) => ({
       ...details,

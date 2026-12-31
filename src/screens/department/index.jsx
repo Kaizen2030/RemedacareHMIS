@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { newInvoiceNo } from '../../utils/invoiceNumber'
 import { closePlace } from '../../utils/placeSync'
 import supabase from '../../supabase'
 import { canPerformAction, resolveRole } from '../../access'
@@ -19,6 +20,7 @@ import DepartmentClinicDiary from './DepartmentClinicDiary'
 import DepartmentReferrals from './DepartmentReferrals'
 import DepartmentResults from './DepartmentResults'
 import DepartmentInpatients from './DepartmentInpatients'
+import AdmissionsOffice, { OFFICE_DEPARTMENT, OFFICE_TABS, OFFICE_TITLE } from './AdmissionsOffice'
 import DepartmentDuty from './DepartmentDuty'
 import DepartmentReport from './DepartmentReport'
 import DepartmentTabs from './DepartmentTabs'
@@ -383,7 +385,8 @@ export const DEPARTMENT_CONFIG = {
     testFilter: (t) => {
       const cat = (t.category || '').toLowerCase()
       const type = (t.test_type || '').toLowerCase()
-      return cat === 'radiology' || type.includes('x-ray') || type.includes('ct') || type.includes('mri') || type.includes('ultrasound')
+      // whole words: 'ct' must not catch Electrolytes or Lactate
+      return cat === 'radiology' || /\b(x-?ray|ct|mri|ultrasound|usg|mammogra\w*|fluoroscop\w*|doppler)\b/.test(type)
     },
   },
 
@@ -1048,7 +1051,8 @@ const REFERRAL_DEPARTMENTS = [
   { group: 'Women & Children', options: ['Obstetrics & Gynaecology', 'Maternity', 'Paediatrics'] },
   { group: 'Allied Health', options: ['Physiotherapy', 'Nutrition & Dietetics', 'Community Health', 'Dental'] },
   { group: 'Diagnostic', options: ['Laboratory', 'Radiology & Imaging'] },
-  { group: 'Inpatient & Critical Care', options: ['Inpatient / Wards', 'ICU / HDU'] },
+  // admitting is done with "Admit", not by referring to the admissions office
+  { group: 'Critical Care', options: ['ICU / HDU'] },
   { group: 'Pharmacy', options: ['Pharmacy'] },
 ]
 
@@ -1208,7 +1212,7 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
         patient_id: visit.patient_id,
         patient_name: visit.patients?.full_name || visit.patient_name || '',
         visit_id: visit.id,
-        invoice_no: `INV-${Date.now().toString().slice(-6)}`,
+        invoice_no: newInvoiceNo(),
         services: stringifyServiceLines([createServiceLine({
           label: serviceLabel,
           qty: 1,
@@ -1864,6 +1868,10 @@ export default function DepartmentDetail({ department, onBack }) {
   const normalizedDepartment = normalizeDepartment(department)
   // appointments and other records may use any spelling of the department name
   const matchesDepartment = useCallback((name) => Boolean(name) && normalizeDepartment(name) === normalizedDepartment, [normalizedDepartment])
+  // Inpatient / Wards is the Admissions & Beds office: it sees every admitted patient, whoever admitted them
+  const isOffice = normalizedDepartment === OFFICE_DEPARTMENT
+  const matchesInpatient = useCallback((name) => isOffice || matchesDepartment(name), [isOffice, matchesDepartment])
+  const [officeCounts, setOfficeCounts] = useState({})
   const moduleLinks = DEPARTMENT_WORKFLOW_LINKS[normalizedDepartment] || []
   const requestedModule = new URLSearchParams(location.search).get('module')
   const workflowModule = requestedModule ? HOSPITAL_WORKFLOW_MODULES[requestedModule] : null
@@ -2090,10 +2098,11 @@ export default function DepartmentDetail({ department, onBack }) {
   const waitingNow = visits.filter(v => !['Completed', 'Discharged', 'Released', 'Closed', 'Cancelled'].includes(v.status)).length
   const tabList = useMemo(() => (config.type === 'clinical' ? [
     { id: 'overview', label: 'Overview' },
+    ...(isOffice ? OFFICE_TABS.map((x) => ({ ...x, count: officeCounts[x.id], alert: ['requests', 'discharges'].includes(x.id) && officeCounts[x.id] > 0 })) : []),
     { id: 'queue', label: 'Queue', count: waitingNow },
     { id: 'referrals', label: 'Referrals', count: counts.referrals, alert: counts.referrals > 0 },
     { id: 'results', label: 'Results', count: counts.results, alert: counts.results > 0 },
-    { id: 'inpatients', label: 'Inpatients', count: counts.inpatients },
+    { id: 'inpatients', label: isOffice ? 'All inpatients' : 'Inpatients', count: counts.inpatients },
     { id: 'drugs', label: 'Drugs', count: counts.drugs, alert: counts.drugs > 0 },
     { id: 'diary', label: 'Clinic diary', count: counts.diary },
     { id: 'roster', label: 'Duty roster', count: counts.duty },
@@ -2112,7 +2121,7 @@ export default function DepartmentDetail({ department, onBack }) {
     { id: 'leave', label: 'Leave', count: counts.leave, alert: counts.leave > 0 },
     { id: 'staff', label: 'Staff', count: staff.length },
     { id: 'protocols', label: 'Protocols', count: counts.protocols, alert: counts.protocols > 0 },
-  ]), [config.type, waitingNow, counts, staff.length])
+  ]), [config.type, waitingNow, counts, staff.length, isOffice, officeCounts])
   const requestedTab = new URLSearchParams(location.search).get('tab')
   const activeTab = tabList.some((t) => t.id === requestedTab) ? requestedTab : 'overview'
   const selectTab = useCallback((id) => {
@@ -2122,6 +2131,8 @@ export default function DepartmentDetail({ department, onBack }) {
     routerNavigate({ pathname: location.pathname, search: qs ? `?${qs}` : '' }, { replace: true })
   }, [location.pathname, location.search, routerNavigate])
   const attention = [
+    { tab: 'requests', n: officeCounts.requests || 0, label: officeCounts.requests === 1 ? 'patient waiting for a bed' : 'patients waiting for a bed', alert: true },
+    { tab: 'discharges', n: officeCounts.discharges || 0, label: 'discharges due', alert: true },
     { tab: 'queue', n: waitingNow, label: waitingNow === 1 ? 'patient waiting' : 'patients waiting' },
     { tab: 'referrals', n: counts.referrals || 0, label: 'referrals to accept', alert: true },
     { tab: 'results', n: counts.results || 0, label: 'patients with results to review', alert: true },
@@ -2215,8 +2226,8 @@ export default function DepartmentDetail({ department, onBack }) {
 
         <DepartmentHeader
           css={css}
-          config={config}
-          department={department}
+          config={isOffice ? { ...config, description: 'Bed requests from every department, all wards, discharges and running bills. Patients stay under the doctor who admitted them.' } : config}
+          department={isOffice ? OFFICE_TITLE : department}
           userRole={userRole}
           departmentRecord={departmentRecord}
           moduleLinks={moduleLinks}
@@ -2351,8 +2362,13 @@ export default function DepartmentDetail({ department, onBack }) {
             <div role="tabpanel" id="dept-panel-results" aria-labelledby="dept-tab-results" hidden={activeTab !== 'results'}>
                 <DepartmentResults hospitalId={hospitalId} visits={visits} consultations={consultations} css={css} SectionCard={SectionCard} EmptyState={EmptyState} navigate={navigate} onCount={onCount.results} />
             </div>
+            {isOffice && (
+              <div role="tabpanel" id={`dept-panel-${activeTab}`} aria-labelledby={`dept-tab-${activeTab}`} hidden={!OFFICE_TABS.some((x) => x.id === activeTab)}>
+                <AdmissionsOffice hospitalId={hospitalId} view={activeTab} navigate={navigate} css={css} SectionCard={SectionCard} EmptyState={EmptyState} onCounts={setOfficeCounts} />
+              </div>
+            )}
             <div role="tabpanel" id="dept-panel-inpatients" aria-labelledby="dept-tab-inpatients" hidden={activeTab !== 'inpatients'}>
-                <DepartmentInpatients hospitalId={hospitalId} department={normalizedDepartment} matchesDepartment={matchesDepartment} navigate={navigate} css={css} SectionCard={SectionCard} EmptyState={EmptyState} onCount={onCount.inpatients} />
+                <DepartmentInpatients hospitalId={hospitalId} department={isOffice ? 'any department' : normalizedDepartment} matchesDepartment={matchesInpatient} navigate={navigate} css={css} SectionCard={SectionCard} EmptyState={EmptyState} onCount={onCount.inpatients} />
             </div>
             <div role="tabpanel" id="dept-panel-diary" aria-labelledby="dept-tab-diary" hidden={activeTab !== 'diary'}>
                 <div>

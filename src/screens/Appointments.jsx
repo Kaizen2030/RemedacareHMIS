@@ -1,3 +1,4 @@
+import { newInvoiceNo } from '../utils/invoiceNumber'
 import { useEffect, useMemo, useState } from 'react'
 import { ACTIVE_STATUSES, fetchSlots, friendlyScheduleError, insideTemplate, localDateKey, recurrenceDates, telehealthLink } from '../utils/scheduling'
 import ScheduleManager from './appointments/ScheduleManager'
@@ -270,7 +271,7 @@ async function appendVisitInvoiceCharge({ hospitalId, patientId, visitId, patien
     patient_id: patientId,
     visit_id: visitId,
     patient_name: patientName,
-    invoice_no: `INV-${Date.now().toString().slice(-6)}`,
+    invoice_no: newInvoiceNo(),
     services: stringifyServiceLines([serviceLine]),
     ...unpaidInvoiceFields(amount),
     payment_method: paymentMethod,

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { newInvoiceNo } from '../utils/invoiceNumber'
 import { closePlace, connectPlace } from '../utils/placeSync'
 import supabase from '../supabase'
 import { useHospital } from '../context'
@@ -23,17 +24,8 @@ import HistoryLog from '../components/HistoryLog'
 import { writeSkippingMissingColumns } from '../utils/dbCompat'
 import DepartmentDrugs from './department/DepartmentDrugs'
 
-/** Bed requests plus every visit the doctor admitted that has no request and no bed yet, at the ward the doctor chose. */
-export function withWaitingVisits(requests = [], visits = [], wards = [], admissions = []) {
- const has = new Set([...requests.map((r) => r.visit_id), ...admissions.filter((a) => a.status === 'Active').map((a) => a.visit_id)].filter(Boolean).map(String))
- const wardId = (name) => wards.find((w) => String(w.name || '').trim().toLowerCase() === String(name || '').trim().toLowerCase())?.id || null
- const waiting = visits.filter((v) => v.status === 'Admission Requested' && !has.has(String(v.id))).map((v) => ({
-  id: `visit:${v.id}`, patient_id: v.patient_id, visit_id: v.id, patients: v.patients || null, visits: v, patient_name: v.patients?.full_name || v.patient_name || '',
-  admission_type: /emerg|casualt/i.test(`${v.visit_type || ''} ${v.speciality || ''}`) ? 'Emergency' : 'Elective', priority: /emerg|casualt/i.test(`${v.visit_type || ''} ${v.speciality || ''}`) ? 'Urgent' : 'Routine',
-  admitting_department: v.speciality || '', referring_doctor: v.assigned_doctor_name || '', requested_ward: v.ward || '', requested_ward_id: wardId(v.ward), status: 'Pending', created_at: v.updated_at || v.created_at,
- }))
- return [...waiting, ...requests]
-}
+export { withWaitingVisits } from '../utils/bedRequests'
+import { withWaitingVisits } from '../utils/bedRequests'
 
 const WARD_TYPES = ['General', 'ICU', 'Maternity', 'Paediatrics', 'Surgical', 'Cardiac', 'Orthopaedic', 'Oncology', 'Emergency', 'Psychiatric', 'Private', 'Radiology', 'Dental', 'Cardiology', 'Eye', 'Mental Health', 'Physiotherapy', 'Nutrition', 'Community Health']
 const WARD_ICONS = { ICU: 'ICU', Maternity: 'MAT', General: 'GEN', Paediatrics: 'PEDS', Surgical: 'SURG', Cardiac: 'CARD', Orthopaedic: 'ORTHO', Oncology: 'ONC', Emergency: 'ER', Psychiatric: 'MH', Private: 'PVT', Radiology: 'RAD', Dental: 'DENT', Cardiology: 'CARD', Eye: 'EYE', 'Mental Health': 'MH', Physiotherapy: 'PT', Nutrition: 'NUT', 'Community Health': 'CH' }
@@ -480,10 +472,15 @@ async function handleApproveTransfer(transfer) {
  const iso = await confirmBedForIsolation(transfer.to_bed_id, transfer.patient_id)
  if (!iso.ok) return
  setSaving(true)
- // move patient to new bed, free old bed
- await supabase.from('beds').update({ status: 'Free', patient_id: null, visit_id: null, admitted_at: null }).eq('id', transfer.from_bed_id)
+ // take the new bed only if it is still empty, then free the old one: never two patients in one bed
  const fromBed = beds.find(b => b.id === transfer.from_bed_id)
- await supabase.from('beds').update({ status: fromBed?.status === 'Critical' ? 'Critical' : 'Occupied', patient_id: transfer.patient_id, visit_id: fromBed?.visit_id, admitted_at: fromBed?.admitted_at, ...(iso.reason ? { isolation_override_reason: iso.reason } : {}) }).eq('id', transfer.to_bed_id)
+ const { data: took, error: takeError } = await supabase.from('beds').update({ status: fromBed?.status === 'Critical' ? 'Critical' : 'Occupied', patient_id: transfer.patient_id, visit_id: fromBed?.visit_id, admitted_at: fromBed?.admitted_at, ...(iso.reason ? { isolation_override_reason: iso.reason } : {}) })
+  .eq('id', transfer.to_bed_id).is('patient_id', null).select('id')
+ if (takeError || !took?.length) {
+  notifyWarning(takeError ? `Transfer not done: ${takeError.message}` : 'That bed is no longer free. Choose another bed for this transfer.')
+  setSaving(false); fetchAll(); return
+ }
+ await supabase.from('beds').update({ status: 'Free', patient_id: null, visit_id: null, admitted_at: null }).eq('id', transfer.from_bed_id)
  await supabase.from('bed_transfers').update({ status: 'Approved' }).eq('id', transfer.id)
  setSelectedBed(null)
  try {
@@ -541,7 +538,7 @@ async function autoCreateBedChargeInvoice({ bed, wardType, hospitalId, visit = n
       patient_id: bed.patient_id,
       patient_name: patientName,
       visit_id: bed.visit_id,
-      invoice_no: `INV-${Date.now().toString().slice(-6)}`,
+      invoice_no: newInvoiceNo(),
       services: stringifyServiceLines([createServiceLine({
         label: serviceLabel,
         qty: nights,
@@ -875,17 +872,20 @@ async function handleDischarge() {
   const admissionMutation = existingAdmission
    ? supabase.from('admissions').update(admissionPayload).eq('id', existingAdmission.id)
    : supabase.from('admissions').insert(admissionPayload)
-  const [{ error: bedError }, { error: admissionError }] = await Promise.all([
-   supabase.from('beds').update({
+  // the bed first, and only while it is empty: two nurses admitting into one bed at once cannot both win
+  const { data: took, error: bedError } = await supabase.from('beds').update({
     status: bedStatus,
     patient_id: admitForm.patient_id,
     visit_id: admitForm.visit_id,
     admitted_at: nowIso,
     notes: admitForm.allergies_review || null,
     ...(iso.reason ? { isolation_override_reason: iso.reason } : {}),
-   }).eq('id', selectedBed.id),
-   admissionMutation,
-  ])
+   }).eq('id', selectedBed.id).or(`patient_id.is.null,patient_id.eq.${admitForm.patient_id}`).select('id')
+  if (!bedError && !took?.length) {
+   notifyWarning('Someone has just put another patient in this bed. Choose another bed.')
+   setSaving(false); fetchAll(); return
+  }
+  const { error: admissionError } = bedError ? { error: null } : await admissionMutation
   if (admitForm.request_id) {
    if (!String(admitForm.request_id).startsWith('visit:')) await supabase.from('ward_bed_requests').update({ status: 'Admitted', resolved_at: nowIso }).eq('id', admitForm.request_id)
   }

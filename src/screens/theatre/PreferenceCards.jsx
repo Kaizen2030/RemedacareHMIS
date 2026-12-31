@@ -1,6 +1,7 @@
 // Surgeon preference cards and the case items panel: items picked from stock leave stock first-expiry-first-out in the
 // database and carry the stock price; unbilled items go to the cashier as one bill (cashier-only payments).
 // Data: theatre_preference_cards / theatre_items (20261212000000_theatre_preference_cards.sql).
+import { newInvoiceNo } from '../../utils/invoiceNumber'
 import { useCallback, useEffect, useState } from 'react'
 import supabase from '../../supabase'
 import { fetchAll } from '../../utils/fetchAll'
@@ -156,7 +157,7 @@ export function CaseItems({ c, items, reload, closed }) {
     setErr(''); setMsg('')
     const lines = unbilled.map((i) => createServiceLine({ label: `${i.name}${i.serial ? ` (S/N ${i.serial})` : i.lot_number ? ` (lot ${i.lot_number})` : ''}`, qty: Number(i.quantity), unitPrice: Number(i.unit_price), total: Number(i.unit_price) * Number(i.quantity), source: SERVICE_SOURCES.PROCEDURE, sourceId: i.id, visitId: c.visit_id || null }))
     const { data: inv, error } = await supabase.from('invoices').insert({
-      hospital_id: c.hospital_id, patient_id: c.patient_id, visit_id: c.visit_id || null, patient_name: c.patients?.full_name || 'Patient', invoice_no: `TH-${Date.now().toString().slice(-6)}`,
+      hospital_id: c.hospital_id, patient_id: c.patient_id, visit_id: c.visit_id || null, patient_name: c.patients?.full_name || 'Patient', invoice_no: newInvoiceNo("TH"),
       services: stringifyServiceLines(lines), ...unpaidInvoiceFields(unbilledTotal), payment_method: 'Cash',
       notes: buildWorkflowInvoiceNote({ source: SERVICE_SOURCES.PROCEDURE, sourceId: c.id, visitId: c.visit_id || null, summary: `Theatre items — ${c.procedure}` }),
     }).select('id, invoice_no').single()

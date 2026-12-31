@@ -2,6 +2,7 @@
 // post-mortem, and controlled release — the database lists what still blocks release (identity, next of kin, burial
 // permit, police clearance, bill cleared at the cashier) and requires two different staff. Fees are paid at the
 // cashier only. Data: mortuary_bodies (20261211000000_dialysis_mortuary.sql).
+import { newInvoiceNo } from '../utils/invoiceNumber'
 import { useCallback, useEffect, useState } from 'react'
 import supabase from '../supabase'
 import { useHospital } from '../context'
@@ -139,7 +140,7 @@ function BodyDrawer({ b, onClose, onChanged }) {
     if (Number(fee.extra) > 0) lines.push(createServiceLine({ label: f.embalmed ? 'Embalming / other services' : 'Other mortuary services', qty: 1, unitPrice: Number(fee.extra), total: Number(fee.extra), source: 'Mortuary', sourceId: b.id }))
     const amount = lines.reduce((a, l) => a + Number(l.total || 0), 0)
     const { data, error } = await supabase.from('invoices').insert({
-      hospital_id: b.hospital_id, patient_id: b.patient_id || null, patient_name: b.deceased_name, invoice_no: `MRT-${Date.now().toString().slice(-6)}`,
+      hospital_id: b.hospital_id, patient_id: b.patient_id || null, patient_name: b.deceased_name, invoice_no: newInvoiceNo("MRT"),
       services: stringifyServiceLines(lines), ...unpaidInvoiceFields(amount), payment_method: 'Cash',
       notes: buildWorkflowInvoiceNote({ source: 'Mortuary', sourceId: b.id, summary: `Mortuary bill — ${b.body_number}` }),
     }).select('id, invoice_no, balance_kes').single()

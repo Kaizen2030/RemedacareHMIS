@@ -2,6 +2,7 @@
 // so every bill made after that (lab, pharmacy, procedures…) goes to the same payer:
 // SHA or an insurer is billed there, Cash / M-Pesa goes to the cashier first.
 import { useEffect, useState } from 'react'
+import { useInsurers } from '../utils/insurers'
 import supabase from '../supabase'
 import { visitPayer } from '../utils/payer'
 import { isSelfPayMethod } from '../utils/payments/invoices'
@@ -21,6 +22,7 @@ export default function PayModePicker({ visit, patient, hospitalId, onChange, co
   const current = picked || visitPayer(visit, patient || visit?.patients)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const insurers = useInsurers(hospitalId || visit?.hospital_id)
   // only an id given (e.g. from a lab order): read what the visit says now
   const known = Boolean(visit?.admission_payment_method)
   useEffect(() => {
@@ -55,6 +57,9 @@ export default function PayModePicker({ visit, patient, hospitalId, onChange, co
         style={{ padding: '4px 8px', fontSize: 12, fontWeight: 700, borderRadius: 8, border: '1px solid #D0D5DD', background: insured ? '#EFF8FF' : '#fff', color: insured ? '#175CD3' : '#344054', cursor: 'pointer' }}
       >
         {payModeOptions(current, patient || visit?.patients).map((o) => <option key={o} value={o}>{o}</option>)}
+        <optgroup label="Other insurers">
+          {insurers.filter((name) => !payModeOptions(current, patient || visit?.patients).includes(name)).map((o) => <option key={o} value={o}>{o}</option>)}
+        </optgroup>
       </select>
       {err && <span style={{ color: '#B42318' }}>{err}</span>}
     </label>

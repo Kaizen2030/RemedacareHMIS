@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { canonicalInsurer, useInsurers } from '../utils/insurers'
 import { canPerformAction } from '../access'
+import { newInvoiceNo } from '../utils/invoiceNumber'
 import SkeletonLoader from '../components/SkeletonLoader'
 import supabase from '../supabase'
 import { useHospital } from '../context'
@@ -54,19 +56,21 @@ const css = {
   receipt: { background: C.surface, borderRadius: '12px', padding: '32px', width: '620px', maxWidth: '95vw', boxShadow: '0 20px 60px rgba(0,0,0,.2)', maxHeight: '90vh', overflowY: 'auto' },
 }
 
-const PAYMENT_OPTIONS = ['Cash', 'M-Pesa', 'Card', 'Bank Transfer', 'Cheque', 'Airtel Money', 'Credit', 'Insurance', 'SHA', 'SHA (Social Health Authority)', 'AAR Insurance', 'Jubilee Insurance', 'Britam', 'CIC Insurance', 'APA Insurance', 'Sanlam', 'Old Mutual', 'NHIF', 'Corporate Scheme', 'Other']
+// self-pay ways, credit and SHA; every insurer comes from the hospital's insurer list (utils/insurers.js)
+const BASE_PAYMENT_OPTIONS = ['Cash', 'M-Pesa', 'Card', 'Bank Transfer', 'Cheque', 'Airtel Money', 'Credit', 'SHA (Social Health Authority)']
+const paymentOptions = (insurers, current) => [...new Set([...BASE_PAYMENT_OPTIONS, ...insurers, 'Other', ...(current ? [current] : [])])]
 const STATUS_OPTIONS = ['Pending', 'Paid', 'Partial', 'Approved', 'Cancelled']
 const NON_INSURANCE = ['Cash', 'M-Pesa', 'Card', 'Bank Transfer', 'Cheque', 'Airtel Money', 'Split']
 const SHA_METHOD = 'SHA (Social Health Authority)'
 const SHA_METHODS = ['SHA', 'SHA (Social Health Authority)']
-const PRIVATE_INSURERS = ['AAR Insurance', 'Jubilee Insurance', 'Britam', 'CIC Insurance', 'APA Insurance', 'Sanlam', 'Old Mutual', 'NHIF', 'Corporate Scheme', 'Insurance']
 
 // Auto-post invoice to SHA claims or insurance claims after billing saves
 async function autoPostClaimFromInvoice(invoice, hospitalId) {
   if (!invoice || !hospitalId) return
   const method = invoice.payment_method || ''
   const isSHA = SHA_METHODS.some(m => method.includes(m))
-  const isPrivateInsurer = PRIVATE_INSURERS.some(m => method.includes(m)) && !isSHA
+  // any insurer at all (Madison, Minet, GA, one the hospital added...), not only a short fixed list
+  const isPrivateInsurer = !isSHA && !NON_INSURANCE.includes(method) && !/^credit$/i.test(method) && Boolean(canonicalInsurer(invoice.insurer) || canonicalInsurer(method))
 
   if (isSHA) {
     // check not already there
@@ -314,7 +318,7 @@ function ItemsDetailModal({ invoice, onClose }) {
   )
 }
 
-function InvoiceModal({ invoice, patients, visits, onClose, onSave }) {
+function InvoiceModal({ invoice, patients, visits, insurers = [], onClose, onSave }) {
   const editing = !!invoice?.id
   const [form, setForm] = useState({
     patient_name: invoice?.patient_name || '',
@@ -461,7 +465,7 @@ function InvoiceModal({ invoice, patients, visits, onClose, onSave }) {
           <div>
             <label htmlFor="bill-payment-method" style={css.lbl}>Payment Method</label>
             <select id="bill-payment-method" style={{ ...css.input, cursor: 'pointer' }} value={form.payment_method} onChange={e => updateField('payment_method', e.target.value)}>
-              {PAYMENT_OPTIONS.map(option => <option key={option}>{option}</option>)}
+              {paymentOptions(insurers, form.payment_method).map(option => <option key={option}>{option}</option>)}
             </select>
           </div>
           <div>
@@ -476,7 +480,8 @@ function InvoiceModal({ invoice, patients, visits, onClose, onSave }) {
           <div style={css.row2}>
             <div>
               <label htmlFor="bill-insurer" style={css.lbl}>Insurer</label>
-              <input id="bill-insurer" style={css.input} placeholder="Insurance provider" value={form.insurer} onChange={e => updateField('insurer', e.target.value)} />
+              <input id="bill-insurer" list="bill-insurer-list" style={css.input} placeholder="Insurance provider" value={form.insurer} onChange={e => updateField('insurer', e.target.value)} />
+              <datalist id="bill-insurer-list">{insurers.map(name => <option key={name} value={name} />)}</datalist>
             </div>
             <div>
               <label style={css.lbl}>{form.payment_method === SHA_METHOD ? 'SHA Member No' : 'Policy / Member No'}</label>
@@ -724,6 +729,7 @@ function CashierQueue({ queue, canTake, onTake, lines }) {
 
 export default function Billing() {
   const { hospitalId, hospitalName, hospitalProfile, userRole, navigationState, clearNavigationState } = useHospital()
+  const insurers = useInsurers(hospitalId)
   const isAdmin = ['Admin', 'admin'].includes(userRole || '')
   const canPrint = isAdmin || ['Cashier', 'cashier'].includes(userRole || '')
   const canDeleteInvoice = canPerformAction(userRole, 'delete_invoice')
@@ -925,7 +931,7 @@ export default function Billing() {
   const mpesaAmt = net(ledger.filter(p => MPESA_IDS.includes(p.method)))
   const cashAmt = net(ledgerToday.filter(p => p.method === 'cash'))
   const cardBankAmt = net(ledger.filter(p => CARD_BANK_IDS.includes(p.method)))
-  const insureAmt = invoices.filter(i => !NON_INSURANCE.includes(i.payment_method)).reduce((a, i) => a + (Number(i.balance_kes || i.amount_kes) || 0), 0)
+  const insureAmt = invoices.filter(i => i.status !== 'Cancelled' && !NON_INSURANCE.includes(i.payment_method) && !SHA_METHODS.includes(i.payment_method) && !/^credit$/i.test(i.payment_method || '') && i.insurer !== 'SHA').reduce((a, i) => a + (Number(i.balance_kes || i.amount_kes) || 0), 0)
   const shaAmt = invoices.filter(i => SHA_METHODS.some(m => (i.payment_method || '').includes(m))).reduce((a, i) => a + (Number(i.amount_kes) || 0), 0)
   const creditAmt = invoices.filter(i => i.payment_method === 'Credit').reduce((a, i) => a + (Number(i.balance_kes) || 0), 0)
   const focusedVisitId = focusContext?.visitId || null
@@ -1061,7 +1067,7 @@ export default function Billing() {
       patient_name: form.patient_name,
       patient_id: form.patient_id || null,
       visit_id: form.visit_id || null,
-      invoice_no: id ? editInv.invoice_no : `INV-${Date.now().toString().slice(-6)}`,
+      invoice_no: id ? editInv.invoice_no : newInvoiceNo(),
       services: form.services,
       amount_kes: amount,
       paid_kes: paid,
@@ -1446,7 +1452,7 @@ export default function Billing() {
           </select>
           <select style={css.select} aria-label="Filter by payment method" value={paymentF} onChange={e => setPaymentF(e.target.value)}>
             <option value="all">All Payments</option>
-            {PAYMENT_OPTIONS.map(option => <option key={option}>{option}</option>)}
+            {paymentOptions(insurers).map(option => <option key={option}>{option}</option>)}
           </select>
           <span style={{ marginLeft: 'auto', fontSize: '12px', color: C.sub, alignSelf: 'center' }}>
             {filtered.length} records · {formatKES(filtered.reduce((a, i) => a + (Number(i.amount_kes) || 0), 0))} total
@@ -1560,6 +1566,7 @@ export default function Billing() {
           invoice={editInv}
           patients={patients}
           visits={visits}
+          insurers={insurers}
           onClose={() => { setShowModal(false); setEditInv(null) }}
           onSave={handleSave}
         />

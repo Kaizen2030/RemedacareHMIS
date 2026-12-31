@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { newInvoiceNo } from '../utils/invoiceNumber'
 import { QRCodeSVG } from 'qrcode.react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts'
 import { canPerformAction } from '../access'
@@ -557,7 +558,7 @@ export default function Laboratory() {
     // If no price match and amount is 0, still create a Pending invoice
     // so the billing desk can see and price it — don't silently drop it
     // A doctor's order is a bill, not a payment: the patient still has to pay at the cashier.
-    const receiptNo = `INV-${Date.now().toString().slice(-6)}`
+    const receiptNo = newInvoiceNo()
 
     await supabase.from('invoices').insert({
       hospital_id: hospitalId,

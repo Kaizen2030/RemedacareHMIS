@@ -34,6 +34,9 @@ export function timesPerDay(frequency) {
   if (/as needed|\bprn\b/.test(f)) return null
   const every = /(?:every|q)\s*(\d{1,2})\s*(?:-\s*)?h(?:ou)?r?s?\b/.exec(f)
   if (every && Number(every[1]) > 0) return 24 / Number(every[1])
+  // Kenyan shorthand "1x3", "2 x 2", "1*3": how many, times a day (not "x3/7" or "x 5 days", which is how long)
+  const times = /(?:^|[^0-9/])\d+(?:\.\d+)?\s*[x×*]\s*([1-6])(?![0-9]|\s*\/|\s*(?:days?|d\b|weeks?|wks?|months?))/.exec(f)
+  if (times) return Number(times[1])
   for (const [re, n] of FREQ) if (re.test(f)) return n
   return null
 }
@@ -51,6 +54,12 @@ export function doseMg(dosage) {
   if (!m) return null
   const n = Number(m[1])
   return /^g/.test(m[2]) ? n * 1000 : /mcg|µg|ug/.test(m[2]) ? n / 1000 : n
+}
+
+/** International units in one dose ("10 IU", "5 units"). null when not written in units. */
+export function doseUnits(dosage) {
+  const m = /(\d+(?:\.\d+)?)\s*(?:iu|i\.u\.|units?|u)\b/.exec(String(dosage || '').toLowerCase().replace(/,/g, '.'))
+  return m ? Number(m[1]) : null
 }
 
 /** CKD-EPI 2021 (race-free) eGFR from creatinine in µmol/L. */
@@ -134,10 +143,25 @@ export function runCds({ rows = [], patient = {}, activeMeds = [], labs = {}, ex
     }
 
     // ── dose (only when the line is a single known drug and the dose is in mg)
+    if (!drugs.length && String(name || '').trim()) {
+      push(rowIndex, 'not_checked', 'info', 'Not checked', `${name}: not in the drug list — dose, allergy group and interactions were not checked.`)
+    }
     if (drugs.length === 1) {
       const d = drugs[0]
       const mg = doseMg(row.dosage)
-      const perDay = timesPerDay(row.frequency)
+      const perDay = timesPerDay(row.frequency) ?? (/[x×*]/i.test(String(row.dosage || '')) ? timesPerDay(row.dosage) : null)   // "1x3" is often typed in the dose box
+      // low-dose methotrexate is ONCE A WEEK; taken daily it kills
+      if (d.weeklyOnly && perDay != null && perDay >= 1 && (mg == null || mg <= 30) && !/week/i.test(`${row.frequency || ''} ${row.dosage || ''}`)) {
+        push(rowIndex, `weekly_only:${d.id}`, 'danger', 'Dose', `${name}: written as ${perDay === 1 ? 'daily' : `${perDay} times a day`}. Low-dose ${d.names[0]} is given ONCE A WEEK — daily dosing causes fatal toxicity. Write the day of the week.`)
+      }
+      if (d.units) {
+        const u = doseUnits(row.dosage)
+        const infusion = /infus|drip|in\s*\d+\s*(ml|l\b|litre)|titrat|\/\s*h(ou)?r/i.test(`${row.dosage || ''} ${row.frequency || ''} ${row.route || ''}`)
+        if (u != null && !infusion && u > d.units.single * 1.001) push(rowIndex, `dose_units:${d.id}`, 'danger', 'Dose', `${name}: ${u} units in one dose is above the usual ${d.units.single} units (as a bolus / IM). For an infusion, write the bag volume.`)
+      }
+      if (mg == null && (d.adult || d.paed) && String(row.dosage || '').trim() && doseUnits(row.dosage) == null) {
+        push(rowIndex, `dose_unchecked:${d.id}`, 'info', 'Dose not checked', `${name}: write the dose in mg (e.g. 500 mg) so it can be checked.`)
+      }
       if (mg != null) {
         const paedRange = age != null && age < 12
         if (paedRange && d.paed && weight) {
@@ -223,9 +247,32 @@ export function pharmacyCdsAlerts(group = {}, items = []) {
       dosage: i?.rx?.dosage,
       frequency: i?.rx?.frequency,
     })),
-    patient: { allergies: group?.allergies, age: group?.age, sex: group?.gender, weight_kg: group?.latestVitals?.weight_kg },
+    patient: { allergies: group?.allergies, age: group?.age, sex: group?.gender, weight_kg: group?.latestVitals?.weight_kg, pregnancy_status: group?.pregnancyStatus },
+    labs: group?.labs || {},
     activeMeds: recent.map((rx) => rx.drug_name),
   })
+}
+
+/** Newest pregnancy answer and newest eGFR / creatinine / potassium per patient. Rows newest first. */
+export function patientSafetyFacts(consultations = [], labTests = []) {
+  const out = {}
+  const of = (id) => (out[id] ||= { pregnancy_status: null, labs: {} })
+  for (const c of consultations || []) {
+    if (!c?.patient_id || !c.pregnancy_status) continue
+    const p = of(c.patient_id)
+    if (p.pregnancy_status == null) p.pregnancy_status = c.pregnancy_status
+  }
+  for (const lab of labTests || []) {
+    if (!lab?.patient_id) continue
+    const values = lab.result_json && typeof lab.result_json === 'object' ? lab.result_json : {}
+    for (const key of ['egfr', 'creatinine', 'potassium']) {
+      const n = Number(values[key])
+      if (values[key] === '' || values[key] == null || !Number.isFinite(n)) continue
+      const p = of(lab.patient_id)
+      if (p.labs[key] == null) p.labs[key] = n
+    }
+  }
+  return out
 }
 
 // Hospital interaction rules (drug_interactions table), loaded once per screen and used by every check.

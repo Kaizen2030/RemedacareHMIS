@@ -31,6 +31,12 @@ describe('job titles typed in any case', () => {
   it('maps Kenyan clinical titles to Doctor regardless of capitals', () => {
     for (const t of ['medical officer', 'Medical Officer', 'SENIOR MEDICAL OFFICER', 'consultant', 'Registrar', 'general practitioner', 'Dentist'])
       expect(resolveRole(t), t).toBe('Doctor')
-    expect(resolveRole('IT Specialist')).toBe('Receptionist')
+    expect(resolveRole('IT Specialist')).toBe('Support Staff')
+  })
+  it('never gives Admin or lab access by a loose word', () => {
+    for (const t of ['Administrative Assistant', 'Admin Clerk', 'IT Administrator', 'Lab Cleaner', 'Ward Porter', 'Biomedical Technician'])
+      expect(resolveRole(t), t).not.toMatch(/^(Admin|Lab Technician|Doctor|Nurse)$/)
+    expect(resolveRole('Hospital Administrator')).toBe('Admin')
+    expect(resolveRole('Lab Technologist')).toBe('Lab Technician')
   })
 })

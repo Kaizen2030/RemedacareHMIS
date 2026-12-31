@@ -143,6 +143,11 @@ export const DRUGS = [
   { id: 'allopurinol', names: ['allopurinol', 'zyloric'], classes: ['antigout'], renal: [{ below: 30, action: 'reduce', note: 'start 50–100 mg/day' }] },
   { id: 'hydroxyurea', names: ['hydroxyurea', 'hydroxycarbamide'], classes: ['antimetabolite'], pregnancy: 'avoid' },
   { id: 'isotretinoin', names: ['isotretinoin', 'roaccutane'], classes: ['retinoid'], pregnancy: 'avoid', pregnancyNote: 'severe teratogen' },
+  // high-alert drugs that were missing (doses in mg unless "units")
+  { id: 'vancomycin', names: ['vancomycin', 'vancocin'], classes: ['glycopeptide', 'antibiotic'], renal: [{ below: 50, action: 'reduce', note: 'extend interval and monitor trough levels' }] },
+  { id: 'amikacin', names: ['amikacin'], classes: ['aminoglycoside', 'antibiotic'], renal: [{ below: 60, action: 'reduce', note: 'extend interval and monitor levels' }], pregnancy: 'avoid', pregnancyNote: 'fetal ototoxicity' },
+  { id: 'adrenaline', names: ['adrenaline', 'epinephrine', 'epipen'], classes: ['sympathomimetic'] },
+  { id: 'oxytocin', names: ['oxytocin', 'syntocinon', 'pitocin'], classes: ['uterotonic'] },
 ]
 
 /** a / b: drug id, or "class:<name>". Severity: contraindicated | major | moderate. */
@@ -219,4 +224,101 @@ export const DUPLICATE_CLASSES = {
   cephalosporin: 'two cephalosporins', macrolide: 'two macrolides', fluoroquinolone: 'two fluoroquinolones', anticoagulant: 'two anticoagulants',
   ssri: 'two SSRIs', antipsychotic: 'two antipsychotics', beta_blocker: 'two beta-blockers', calcium_channel_blocker: 'two calcium-channel blockers',
   biguanide: 'metformin twice', nnrti: 'two NNRTIs', insti: 'dolutegravir twice',
+}
+
+
+// ── Usual maximum doses. adult: mg per dose / mg per day. paed (under 12 years): mg/kg per dose / mg/kg per day.
+// Sources: BNF / BNF for Children, WHO Pocket Book of Hospital Care for Children, Kenya clinical guidelines. These are the
+// ceilings above which the prescriber must confirm (loading doses included where they are standard), not target doses.
+// units: limits for drugs written in international units (oxytocin). weeklyOnly: low-dose oral use is once a week.
+export const DOSE_LIMITS = {
+  morphine: { adult: [30, 240], paed: [0.5, 3] },
+  pethidine: { adult: [150, 600] },
+  'co-amoxiclav': { adult: [1200, 3600], paed: [30, 100] },
+  ampicillin: { adult: [2000, 12000], paed: [100, 400] },
+  cloxacillin: { adult: [2000, 12000], paed: [50, 200] },
+  benzylpenicillin: { adult: [2400, 14400], paed: [60, 300] },
+  cefuroxime: { adult: [1500, 6000], paed: [50, 240] },
+  cefalexin: { adult: [1000, 4000], paed: [25, 100] },
+  cefixime: { adult: [400, 400], paed: [8, 8] },
+  erythromycin: { adult: [1000, 4000], paed: [12.5, 50] },
+  tinidazole: { adult: [2000, 2000], paed: [50, 50] },
+  cotrimoxazole: { adult: [2880, 9600], paed: [36, 130] },
+  nitrofurantoin: { adult: [100, 400], paed: [2, 7] },
+  gentamicin: { adult: [560, 560], paed: [7.5, 7.5] },
+  amikacin: { adult: [1500, 1500], paed: [15, 15] },
+  vancomycin: { adult: [3000, 4500], paed: [20, 70] },
+  fluconazole: { adult: [1200, 1200], paed: [12, 12] },
+  artesunate: { adult: [300, 600], paed: [3.3, 6.6] },
+  quinine: { adult: [1400, 2400], paed: [20, 50] },
+  albendazole: { adult: [400, 800] },
+  mebendazole: { adult: [500, 500] },
+  ivermectin: { adult: [24, 24] },
+  furosemide: { adult: [250, 1000], paed: [2, 6] },
+  spironolactone: { adult: [400, 400] },
+  propranolol: { adult: [160, 320] },
+  carvedilol: { adult: [50, 100] },
+  methyldopa: { adult: [1000, 3000] },
+  hydralazine: { adult: [100, 300] },
+  warfarin: { adult: [15, 15] },
+  enoxaparin: { adult: [200, 300] },
+  clopidogrel: { adult: [600, 600] },
+  digoxin: { adult: [0.5, 1.5], paed: [0.025, 0.05] },
+  amiodarone: { adult: [450, 1200] },
+  isosorbide: { adult: [120, 240] },
+  sildenafil: { adult: [100, 100] },
+  prednisolone: { adult: [100, 120], paed: [2, 2] },
+  dexamethasone: { adult: [24, 40], paed: [0.6, 1.5] },
+  salbutamol: { adult: [10, 60] },
+  aminophylline: { adult: [500, 1500], paed: [6, 25] },
+  levothyroxine: { adult: [0.3, 0.3] },
+  diazepam: { adult: [20, 60], paed: [0.5, 1.5] },
+  lorazepam: { adult: [4, 10] },
+  midazolam: { adult: [15, 200], paed: [0.5, 6] },
+  phenobarbital: { adult: [2000, 2000], paed: [20, 25] },
+  phenytoin: { adult: [2000, 2000], paed: [20, 25] },
+  carbamazepine: { adult: [800, 2000] },
+  valproate: { adult: [3000, 3000], paed: [40, 60] },
+  lamotrigine: { adult: [300, 500] },
+  lithium: { adult: [1200, 2000] },
+  amitriptyline: { adult: [150, 300] },
+  fluoxetine: { adult: [60, 80] },
+  sertraline: { adult: [200, 200] },
+  escitalopram: { adult: [20, 20] },
+  haloperidol: { adult: [20, 20] },
+  chlorpromazine: { adult: [300, 1000] },
+  olanzapine: { adult: [20, 20] },
+  risperidone: { adult: [8, 16] },
+  loperamide: { adult: [4, 16] },
+  promethazine: { adult: [50, 100] },
+  chlorphenamine: { adult: [10, 24] },
+  metoclopramide: { adult: [10, 30], paed: [0.15, 0.5] },
+  tenofovir: { adult: [300, 300] },
+  dolutegravir: { adult: [50, 100] },
+  efavirenz: { adult: [600, 600] },
+  nevirapine: { adult: [200, 400] },
+  lopinavir: { adult: [800, 800] },
+  atazanavir: { adult: [400, 400] },
+  darunavir: { adult: [800, 1200] },
+  abacavir: { adult: [600, 600] },
+  zidovudine: { adult: [300, 600] },
+  rifampicin: { adult: [1200, 1200], paed: [20, 20] },
+  isoniazid: { adult: [900, 900], paed: [15, 15] },
+  pyrazinamide: { adult: [2500, 2500], paed: [40, 40] },
+  ethambutol: { adult: [2000, 2000], paed: [25, 25] },
+  misoprostol: { adult: [1000, 2400] },
+  colchicine: { adult: [1, 2] },
+  allopurinol: { adult: [900, 900] },
+  isotretinoin: { adult: [80, 80] },
+  adrenaline: { adult: [1, Infinity], paed: [0.01, Infinity] },
+  oxytocin: { units: { single: 10 } },
+  methotrexate: { weeklyOnly: true },
+}
+for (const d of DRUGS) {
+  const l = DOSE_LIMITS[d.id]
+  if (!l) continue
+  if (l.adult && !d.adult) d.adult = { single: l.adult[0], daily: l.adult[1] }
+  if (l.paed && !d.paed) d.paed = { dose: l.paed[0], day: l.paed[1] }
+  if (l.units && !d.units) d.units = l.units
+  if (l.weeklyOnly) d.weeklyOnly = true
 }
