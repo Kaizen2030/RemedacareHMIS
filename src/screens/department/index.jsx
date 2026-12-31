@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react'
+import { alertsByRow, loadHospitalInteractions, patientSafetyFacts, runCds } from '../../utils/cds'
+import CdsAlertList from '../../components/CdsAlertList'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { newInvoiceNo } from '../../utils/invoiceNumber'
 import { closePlace } from '../../utils/placeSync'
@@ -1092,6 +1094,11 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
   const [vitals, setVitals] = useState(null)
   const [wardsList, setWardsList] = useState([])
   const [referWard, setReferWard] = useState('')
+  // prescribing safety, the same checks as Consultation and the pharmacy counter
+  const [patientRecord, setPatientRecord] = useState(null)
+  const [currentMeds, setCurrentMeds] = useState([])
+  const [safetyLabs, setSafetyLabs] = useState({})
+  const [pregnancy, setPregnancy] = useState('')
 
   useEffect(() => {
     if (!hospitalId || !visit) return
@@ -1116,7 +1123,29 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
     // Fetch wards
     supabase.from('wards').select('id,name,ward_type').eq('hospital_id', hospitalId).order('name')
       .then(({ data }) => setWardsList(data || []))
+    // allergies, drugs already taken, kidney results and pregnancy for the prescribing checks
+    supabase.from('patients').select('*').eq('hospital_id', hospitalId).eq('id', visit.patient_id).maybeSingle()
+      .then(({ data }) => setPatientRecord(data || null), () => {})
+    supabase.from('prescriptions').select('drug_name, status, dispensed_at, created_at').eq('hospital_id', hospitalId).eq('patient_id', visit.patient_id).order('created_at', { ascending: false }).limit(60)
+      .then(({ data }) => setCurrentMeds((data || []).filter((r) => r.status !== 'Rejected' && r.status !== 'Cancelled' && (r.status !== 'Released' || Date.now() - new Date(r.dispensed_at || r.created_at || 0).getTime() < 30 * 86400000)).map((r) => r.drug_name).filter(Boolean)), () => {})
+    const since = new Date(Date.now() - 270 * 86400000).toISOString()
+    Promise.all([
+      supabase.from('consultations').select('patient_id, pregnancy_status, created_at').eq('hospital_id', hospitalId).eq('patient_id', visit.patient_id).gte('created_at', since).order('created_at', { ascending: false }).limit(20),
+      supabase.from('lab_tests').select('patient_id, result_json, created_at').eq('hospital_id', hospitalId).eq('patient_id', visit.patient_id).gte('created_at', since).order('created_at', { ascending: false }).limit(100),
+    ]).then(([c, l]) => {
+      const facts = patientSafetyFacts(c.error ? [] : c.data, l.error ? [] : l.data)[visit.patient_id] || {}
+      setSafetyLabs(facts.labs || {})
+      if (facts.pregnancy_status) setPregnancy((p) => p || facts.pregnancy_status)
+    }, () => {})
+    void loadHospitalInteractions(supabase, hospitalId)
   }, [hospitalId, visit])
+
+  const cdsPatient = { ...(visit?.patients || {}), ...(patientRecord || {}), weight_kg: vitals?.weight_kg, pregnancy_status: pregnancy }
+  const cdsRows = rxList.map((r) => ({ drug_name: r.drug_name, dosage: r.dosage, frequency: r.frequency }))
+  const cdsByRow = useMemo(() => alertsByRow(runCds({ rows: cdsRows, patient: cdsPatient, activeMeds: currentMeds, labs: safetyLabs })),
+    [JSON.stringify(cdsRows), JSON.stringify(cdsPatient), currentMeds, safetyLabs]) // eslint-disable-line react-hooks/exhaustive-deps
+  const mayBePregnant = /^f/i.test(String(cdsPatient.gender || cdsPatient.sex || '')) && (() => { const a = Number(String(cdsPatient.age ?? '').replace(/[^0-9.]/g, '')); return !a || (a >= 12 && a <= 50) })()
+  const allergyText = String(cdsPatient.allergies || '').trim()
 
   const thisVisitLabs = patientLabs.filter(l => l.visit_id === visit?.id)
   const completedLabs = thisVisitLabs.filter(l => l.status === 'Complete')
@@ -1128,6 +1157,7 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
       const row = { ...(next[i] || {}) }
       const previousName = row.drug_name
       row[key] = val
+      if (['drug_name', 'dosage', 'frequency'].includes(key)) { row.cds_acknowledged = false; row.cds_override_reason = '' }
       if (key === 'drug_name') {
         const match = findInventoryMatch(val, inventory)
         if (!row.dosage || row.dosage === findInventoryMatch(previousName, inventory)?.strength) row.dosage = match?.strength || ''
@@ -1255,11 +1285,19 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
     if (form.disposition === 'Refer to Specialist' && !form.refer_department) {
       notifyWarning('Select a department to refer to.'); return
     }
+    // a dangerous drug line needs "I have reviewed this alert" and a reason, as in Consultation
+    const blocked = rxList.findIndex((r, i) => (r.drug_name || '').trim() && (cdsByRow[i] || []).some((a) => a.severity === 'danger') && (!r.cds_acknowledged || String(r.cds_override_reason || '').trim().length < 5))
+    if (blocked >= 0) {
+      notifyWarning(`Safety alert for ${rxList[blocked].drug_name}: tick "I have reviewed this alert" and write the clinical reason, or change the prescription.`)
+      setShowRx(true)
+      return
+    }
     setSaving(true)
     try {
       // 1. Save specialist consultation record
       const { error: cErr } = await supabase.from('consultations').insert({
         hospital_id: hospitalId,
+        ...(pregnancy ? { pregnancy_status: pregnancy } : {}),
         visit_id: visit.id,
         patient_id: visit.patient_id,
         doctor_name: form.doctor_name,
@@ -1309,6 +1347,14 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
           }))
         )
         if (rxErr) { notifyError('Error saving prescriptions: ' + rxErr.message); setSaving(false); return }
+        const overrides = rxList.flatMap((r, i) => (r.cds_acknowledged ? (cdsByRow[i] || []).filter((a) => a.severity === 'danger').map((a) => ({
+          hospital_id: hospitalId, visit_id: visit.id, patient_id: visit.patient_id, doctor_name: form.doctor_name, drug_name: r.drug_name,
+          rule: a.rule, severity: a.severity, message: a.message, reason: String(r.cds_override_reason || '').trim() || null, user_role: userRole || null, acknowledged_at: new Date().toISOString(),
+        })) : []))
+        if (overrides.length) {
+          const { error: oErr } = await supabase.from('cds_overrides').insert(overrides)
+          if (oErr) notifyError(`Prescriptions saved, but the safety override was not logged: ${oErr.message}`)
+        }
         try { window.dispatchEvent(new CustomEvent('remedacare:prescriptions_changed', { detail: { visit_id: visit.id } })) } catch (e) {}
       }
 
@@ -1671,6 +1717,17 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
                 </div>
                 {showRx && (
                   <div style={{ marginBottom: 14 }}>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, fontSize: 12 }}>
+                      <span style={{ padding: '6px 10px', borderRadius: 8, border: `1px solid ${allergyText && !/^(nil|none|nkda|no known)/i.test(allergyText) ? '#FDA29B' : '#D0D5DD'}`, background: allergyText && !/^(nil|none|nkda|no known)/i.test(allergyText) ? '#FEF3F2' : '#fff', color: allergyText && !/^(nil|none|nkda|no known)/i.test(allergyText) ? '#B42318' : '#475467', fontWeight: 600 }}>
+                        Allergies: {allergyText || 'not recorded — ask the patient'}
+                      </span>
+                      {mayBePregnant && <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', color: '#475467', fontWeight: 600 }}>Pregnant?
+                        <select style={{ ...inp, width: 'auto', padding: '4px 8px', marginBottom: 0 }} value={pregnancy} onChange={(e) => setPregnancy(e.target.value)}>
+                          <option value="">Not asked</option><option>Not pregnant</option><option>Pregnant</option><option>Breastfeeding</option><option>Unsure</option>
+                        </select></label>}
+                      {safetyLabs.egfr != null && <span style={{ color: '#475467' }}>eGFR {safetyLabs.egfr}</span>}
+                      {currentMeds.length > 0 && <span style={{ color: '#475467' }}>Already taking: {[...new Set(currentMeds)].slice(0, 6).join(', ')}{new Set(currentMeds).size > 6 ? '…' : ''}</span>}
+                    </div>
                     {rxList.map((rx, i) => (
                       <div key={i} style={{ background: '#f9fafb', borderRadius: 8, padding: 12, border: '1px solid #eee', marginBottom: 8 }}>
                         <div style={g2}>
@@ -1705,6 +1762,8 @@ function SpecialistConsultationPanel({ visit, hospitalId, department, config, re
                             {rxList.length > 1 && <button style={{ fontSize: 12, padding: '4px 10px', border: '1px solid #F09595', borderRadius: 6, background: '#fff', color: '#A32D2D', cursor: 'pointer' }} onClick={() => setRxList(rxList.filter((_, j) => j !== i))}> Remove</button>}
                           </div>
                         </div>
+                        {(rx.drug_name || '').trim() && <CdsAlertList idPrefix={`dept-cds-${i}`} alerts={cdsByRow[i] || []} acknowledged={Boolean(rx.cds_acknowledged)} reason={rx.cds_override_reason || ''}
+                          canAcknowledge={canWriteDiagnosis} onAcknowledge={(checked) => updateRx(i, 'cds_acknowledged', checked)} onReasonChange={(text) => updateRx(i, 'cds_override_reason', text)} />}
                       </div>
                     ))}
                     <button onClick={() => setRxList([...rxList, { drug_name: '', dosage: '', frequency: '', duration: '', quantity: '' }])} style={{ fontSize: 13, padding: '7px 14px', border: '1px dashed #9FE1CB', borderRadius: 8, background: '#f9fafb', color: accentColor, cursor: 'pointer', fontWeight: 600, width: '100%', marginBottom: 6 }}>

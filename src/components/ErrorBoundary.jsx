@@ -1,4 +1,5 @@
 import React from 'react'
+import { isStaleBuildError, reloadForNewVersion } from '../utils/staleBuild'
 import { colors, typography } from '../theme'
 import { recordAppError } from '../utils/problemReport'
 
@@ -13,6 +14,8 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
+    // an old page after a new version was published: open the new version instead of "Screen crashed"
+    if (isStaleBuildError(error) && reloadForNewVersion()) return
     console.error('Screen render failed:', error, info)
     recordAppError(error, 'screen crashed')
   }
