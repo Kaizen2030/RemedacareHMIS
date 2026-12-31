@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import supabase from '../supabase'
+import { connectPlace } from '../utils/placeSync'
 import { useHospital } from '../context'
 import { notifyError, notifySuccess, notifyWarning } from '../notifications'
 import { DEPARTMENT_CONFIG } from './department'
@@ -907,6 +908,7 @@ export default function Settings() {
     notifyError(`Error: ${error.message}`)
     return
    }
+   if (!editDepartment) { const note = await connectPlace(hospitalId, { department: data?.name || payload.name }); if (note) notifySuccess(note) }
 
    await logAudit(supabase, {
     hospitalId,

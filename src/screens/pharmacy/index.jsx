@@ -898,7 +898,7 @@ function RxRow({ rx, meta, actionBusy, canApprovePrescription, canReleaseDrugs, 
           {(rx.approved_by || rx.dispensed_by || rx.reject_reason) && (
             <div style={{ marginTop: '10px', fontSize: '11px', color: C.sub, lineHeight: 1.6 }}>
               {rx.approved_by && <div>Approved by {rx.approved_by}</div>}
-              {rx.dispensed_by && <div>Released by {rx.dispensed_by}{rx.dispensed_at ? ` on ${new Date(rx.dispensed_at).toLocaleString('en-KE')}` : ''}</div>}
+              {rx.dispensed_by && <div>Released by {rx.dispensed_by}{rx.dispensed_from ? ` at ${rx.dispensed_from}` : ''}{rx.dispensed_at ? ` on ${new Date(rx.dispensed_at).toLocaleString('en-KE')}` : ''}</div>}
               {rx.reject_reason && <div style={{ color: C.danger }}>Reason: {rx.reject_reason}</div>}
             </div>
           )}
@@ -2564,6 +2564,7 @@ export default function Pharmacy() {
         status: 'Released',
         dispensed_by: form.released_by.trim(),
         dispensed_at: soldAt,
+        dispensed_from: station?.name || 'Main pharmacy',
         payment_method: finalPaymentMethod,
         reject_reason: null,
         quantity: item.quantity,
@@ -2913,6 +2914,7 @@ export default function Pharmacy() {
             { label: 'Doctor', value: rx => drName(rx.prescribed_by) || '—' },
             { label: 'Status', value: rx => getRxStatus(rx) },
             { label: 'Pharmacist', value: rx => rx.dispensed_by || rx.approved_by || '—' },
+            { label: 'Where', value: rx => rx.dispensed_from || (rx.dispensed_by ? 'Main pharmacy' : '—') },
             { label: 'Released', value: rx => (rx.dispensed_at ? new Date(rx.dispensed_at).toLocaleString('en-KE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—') },
           ]} />
         ) : view === 'wards' ? (

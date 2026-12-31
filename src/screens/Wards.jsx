@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { closePlace, connectPlace } from '../utils/placeSync'
 import supabase from '../supabase'
 import { useHospital } from '../context'
 import { canPerformAction } from '../access'
@@ -419,6 +420,9 @@ async function selectBed(bed) {
  if (!wardForm.name) { notifyWarning('Ward name required'); return }
  setSaving(true)
  await supabase.from('wards').insert({ ...wardForm, hospital_id: hospitalId })
+ // the new ward gets its own pharmacy and drug list, like every other ward
+ const note = await connectPlace(hospitalId, { ward: wardForm.name.trim() })
+ if (note) notifySuccess(note)
  setShowAddWard(false)
  setWardForm({ name: '', ward_type: 'General', floor: '', description: '' })
  fetchAll()
@@ -1114,6 +1118,8 @@ async function setBedStatus(bed, status) {
  setSaving(true)
  await supabase.from('beds').delete().eq('ward_id', ward.id)
  await supabase.from('wards').delete().eq('id', ward.id)
+ const left = await closePlace(hospitalId, ward.name)
+ if (left) notifyWarning(left)
  if (selectedWard?.id === ward.id) {
  setView('overview')
  setSelectedWard(null)

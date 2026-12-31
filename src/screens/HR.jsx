@@ -1,5 +1,6 @@
 import StaffJobFields from '../components/StaffJobFields'
 import { saveDroppingMissing } from '../utils/saveTolerant'
+import { closePlace, connectPlace } from '../utils/placeSync'
 import { ACCESS_HINTS, ACCESS_ROLES, jobTitleInfo, registrationBodyFor } from '../data/hospitalWorkforce'
 import { useEffect, useState, useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -794,6 +795,7 @@ export default function HRStaff({ onNavigateDepartment }) {
    : await supabase.from('departments').insert(payload)
   setDeptSaving(false)
   if (error) { notifyFromLegacyAlert(error.message); return }
+  if (!editDepartment) { const note = await connectPlace(hospitalId, { department: payload.name }); if (note) notifyInfo(note) }
   setShowDeptModal(false)
   setEditDepartment(null)
   setDepartmentForm({ name: '', dept_type: 'clinical', icon: '🏥', color_hex: '#2563EB', bg: '#EFF6FF', description: '', can_refer: true, can_order_lab: true, can_prescribe: true })
@@ -808,6 +810,7 @@ export default function HRStaff({ onNavigateDepartment }) {
   const query = supabase.from('departments').delete().eq('hospital_id', hospitalId)
   const { error } = dept?.id ? await query.eq('id', dept.id) : await query.eq('name', deptName)
   if (error) { notifyFromLegacyAlert(error.message); return }
+  { const left = await closePlace(hospitalId, deptName); if (left) notifyWarning(left) }
   if (selectedDept === deptName) setSelectedDept(null)
   if (deptFilter === deptName) setDeptFilter('all')
   await refreshDepartments?.()

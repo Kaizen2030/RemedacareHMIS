@@ -63,7 +63,7 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
   useEffect(() => {
     if (!active || !hospitalId || !places) return
     const here = places.find((p) => same(p.name, department)) || places.find((p) => p.kind === 'satellite' && (p.departments || []).some((d) => same(d, department)))
-    if (!here || here.kind !== 'satellite') { setTeam([]); return }
+    if (!here) { setTeam([]); return }
     void supabase.from('staff').select('id, full_name, role, job_title, department, status').eq('hospital_id', hospitalId).then(({ data }) => {
       setTeam((data || []).filter((x) => same(x.department, here.name) && /pharm/i.test(`${x.role || ''} ${x.job_title || ''}`)
         && !['Terminated', 'Deceased', 'Rejected', 'Suspended', 'Resigned'].includes(x.status)))
@@ -123,12 +123,13 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
         <span style={s.sub}>Supplied by <b style={{ color: C.text }}>{supplier}</b></span>
         {waiting > 0 && current === 'stock' && <Chip tone="blue">{waiting} on the way</Chip>}
       </div>
-      {isPharmacyPlace && (
+      {(
         <div style={{ ...s.card, ...s.sub, marginBottom: 10 }}>
           <b style={{ color: C.text }}>{own.name}</b> · {team.length
             ? <>Working here: {team.map((x) => `${x.full_name} (${/technolog|technician/i.test(`${x.role} ${x.job_title}`) ? 'pharm tech' : 'pharmacist'})`).join(', ')}</>
-            : <>No pharmacist posted yet. Post one under Drug stock → Pharmacies &amp; places.</>}
-          {' · '}Serves {(own.departments || []).join(', ') || 'everyone'}
+            : isPharmacyPlace ? <>No pharmacist posted yet. Post one under Drug stock → Pharmacies &amp; places.</> : <>No pharm tech posted; doctors and nurses give from this shelf.</>}
+          {isPharmacyPlace && <>{' · '}Serves {(own.departments || []).join(', ') || 'everyone'}</>}
+          {' · '}Every dispense and every dose given is recorded with who did it.
         </div>
       )}
       {current === 'orders' ? <PlaceOrders hospitalId={hospitalId} place={own} navigate={navigate} />

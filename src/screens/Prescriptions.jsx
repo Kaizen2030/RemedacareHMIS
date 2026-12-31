@@ -1132,6 +1132,7 @@ export default function Prescriptions({ embedded = false }) {
                 ['Prescribed By', selectedRx.prescribed_by || '—'],
                 ['Approved By',   selectedRx.approved_by   || '—'],
                 ['Released By',   selectedRx.dispensed_by  || '—'],
+                ['Released At',   selectedRx.dispensed_from || (selectedRx.dispensed_by ? 'Main pharmacy' : '—')],
                 ['Reject Reason', selectedRx.reject_reason || '—'],
               ].map(([label, val]) => (
                 <div key={label} style={{ marginBottom: 8, paddingBottom: 8, borderBottom: '1px solid #f5f5f5' }}>

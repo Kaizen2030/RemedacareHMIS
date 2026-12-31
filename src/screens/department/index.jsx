@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
+import { closePlace } from '../../utils/placeSync'
 import supabase from '../../supabase'
 import { canPerformAction, resolveRole } from '../../access'
 import { useHospital } from '../../context'
@@ -1981,6 +1982,7 @@ export default function DepartmentDetail({ department, onBack }) {
       notifyFromLegacyAlert(error.message)
       return
     }
+    { const left = await closePlace(hospitalId, departmentRecord.name); if (left) notifyWarning(left) }
     await refreshDepartments?.()
     onBack?.()
   }
