@@ -20,6 +20,7 @@ import { isSelfPayMethod } from '../utils/payments/invoices'
 import { finalizeRunningBill, isRunningBill, patientOwes } from '../utils/visitClose'
 import HistoryLog from '../components/HistoryLog'
 import { writeSkippingMissingColumns } from '../utils/dbCompat'
+import DepartmentDrugs from './department/DepartmentDrugs'
 
 /** Bed requests plus every visit the doctor admitted that has no request and no bed yet, at the ward the doctor chose. */
 export function withWaitingVisits(requests = [], visits = [], wards = [], admissions = []) {
@@ -145,6 +146,7 @@ export default function Wards() {
  const [view, setView] = useState('overview') // overview | ward
  const [overviewTab, setOverviewTab] = useState('operations')
  const [selectedWard, setSelectedWard] = useState(null)
+ const [showWardDrugs, setShowWardDrugs] = useState(false)
 
  // Bed page & search
  const [bedPage, setBedPage] = useState(1)
@@ -1313,6 +1315,7 @@ async function setBedStatus(bed, status) {
  {view === 'ward' && (
  <>
  <button style={{ ...s.btn, background: '#fff', color: '#175CD3', border: '1px solid #175CD3' }} onClick={() => setShowHandover(true)}>Shift handover</button>
+ <button type="button" aria-pressed={showWardDrugs} style={{ ...s.btn, background: '#fff', color: '#344054', border: '1px solid #D0D5DD' }} onClick={() => setShowWardDrugs(v => !v)}>{showWardDrugs ? 'Hide ward pharmacy' : 'Ward pharmacy'}</button>
  <button
   style={{ ...s.btn, background: '#fff', color: '#0F6E56', border: '1px solid #0F6E56', ...(canManageWards ? {} : s.btnDisabled) }}
   onClick={() => setShowAddBeds(true)}
@@ -1532,6 +1535,7 @@ async function setBedStatus(bed, status) {
  {/* WARD BED MAP VIEW */}
  {view === 'ward' && selectedWard && (
  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 16, minHeight: 0, alignItems: 'start' }}>
+ {showWardDrugs && <div style={{ gridColumn: '1 / -1' }}><DepartmentDrugs key={selectedWard.id} hospitalId={hospitalId} department={selectedWard.name} type="ward" userRole={userRole} active navigate={navigate} /></div>}
  <WardEarlyWarnings beds={wardBeds} onOpenBed={bed => { selectBed(bed); setBedPanelTab("observations") }} />
  <IsolationBoard hospitalId={hospitalId} refreshKey={beds} />
  <WardMedsDue beds={wardBeds} onOpenBed={bed => { selectBed(bed); setBedPanelTab("medication") }} />

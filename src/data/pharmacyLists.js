@@ -399,12 +399,37 @@ export const PHARMACY_LISTS = {
       L('Sodium chloride 0.9%', 10, 'sodium chloride 0.9', 'normal saline', 'sodium chloride'),
     ],
   },
+  mch: {
+    label: 'MCH / family planning',
+    items: [
+      L('BCG vaccine', 20, 'bcg'),
+      L('Polio vaccine (bOPV / IPV)', 20, 'polio', 'bopv', 'opv', 'ipv'),
+      L('Pentavalent vaccine', 20, 'pentavalent', 'dpt', 'hexavalent'),
+      L('Pneumococcal vaccine (PCV)', 20, 'pneumococcal', 'pcv'),
+      L('Rotavirus vaccine', 20, 'rotavirus', 'rotarix'),
+      L('Measles-rubella vaccine', 20, 'measles', 'rubella'),
+      L('Tetanus-diphtheria (Td)', 20, 'tetanus', 'td vaccine'),
+      L('Vitamin A', 50, 'vitamin a', 'retinol'),
+      L('Medroxyprogesterone injection (Depo)', 50, 'medroxyprogesterone', 'depo'),
+      L('Contraceptive implant', 10, 'jadelle', 'implanon', 'etonogestrel', 'levonorgestrel implant'),
+      L('Combined oral contraceptive', 30, 'microgynon', 'ethinylestradiol', 'combined oral'),
+      L('Progestin-only pill', 20, 'microlut', 'progestin', 'norethisterone'),
+      L('Emergency contraceptive', 10, 'postinor', 'levonorgestrel -implant'),
+      L('Condoms', 100, 'condom'),
+      L('Iron and folic acid (IFAS)', 100, 'ferrous folic', 'ifas', 'ferrous', 'folic'),
+      L('ORS', 50, 'oral rehydration', 'ors'),
+      L('Zinc', 50, 'zinc'),
+      L('Albendazole', 50, 'albendazole', 'mebendazole'),
+      L('Paracetamol syrup', 30, 'paracetamol syrup', 'paracetamol susp', 'paracetamol'),
+    ],
+  },
 }
 
 // The most specific words first: "Eye Clinic" is the eye list, not outpatient; "Theatre" before "surgical".
-const KINDS = [
+export const PLACE_KINDS = [
   ['icu', /\b(icu|hdu)\b|critical|intensive/],
   ['emergency', /emerg|casualt|a ?& ?e\b|\bed\b|resus|trauma/],
+  ['mch', /\bmch\b|family planning|immuni[sz]|child welfare|maternal and child/],
   ['paediatric', /\bnbu\b|newborn|neonat|paed|pediat|child/],
   ['maternity', /matern|labou?r|antenatal|postnatal|obstet|gyna?ec/],
   ['theatre', /theat|operating|recovery|\bor\b/],
@@ -423,7 +448,7 @@ const KINDS = [
 /** Which standard list suits a place, from its name. Wards and unknown places get the ward list. */
 export function listKeyFor(name = '') {
   const n = String(name).toLowerCase()
-  return (KINDS.find(([, re]) => re.test(n)) || ['ward'])[0]
+  return (PLACE_KINDS.find(([, re]) => re.test(n)) || ['ward'])[0]
 }
 
 const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -467,25 +492,71 @@ export function fillLines(rows = [], mainStock = {}) {
 }
 
 /**
- * Places a hospital starts with. Dispensing pharmacies: outpatient, emergency, maternity, paediatrics, a back-up for
- * every inpatient, and one on every ward (the ward's own shelf, which its nurses also give from). Department stock for
- * theatre, dialysis, imaging and endoscopy. Returns [{ name, kind, departments }].
+ * What a hospital department needs, by its name. 'skip': no clinical drugs (finance, records, the laboratory, the
+ * pharmacy itself...). A dispensing pharmacy of its own where Kenyan hospitals run one: CCC (ARVs), TB clinic and
+ * oncology (chemotherapy). Served by an existing pharmacy: emergency, maternity, paediatrics. Department stock where
+ * staff give drugs during a procedure: theatre, ICU, dialysis, imaging, endoscopy, dental, eye, MCH / family planning.
+ * Every other clinic (medicine, surgery, ENT, skin, psychiatry...) is served by the Outpatient pharmacy.
+ * Order matters: the first rule that matches wins. Also used by docs/sql/58_set_up_pharmacies.sql.
  */
-export function setupPlan(wardNames = []) {
-  const wards = [...new Set(wardNames.map((w) => String(w || '').trim()).filter((w) => w.length >= 2))]
-  const has = (re) => wards.some((w) => re.test(w.toLowerCase()))
+export const DEPARTMENT_RULES = [
+  ['skip', /financ|account|billing|cashier|revenue|\bhr\b|human resource|reception|registr|records|health info|admin|\bict\b|\bit\b|kitchen|catering|nutrition|laundry|mortuary|security|procure|supply|store|maintenance|transport|house ?keep|clean|customer|insurance|claims|laborator|\blab\b|patholog|blood|pharm|physio|occupational|social work|chaplain|medical engineer/],
+  ['art', /\bccc\b|comprehensive care|\bhiv\b|\bart\b|antiretro/],
+  ['tb', /\btb\b|tubercul|chest clinic/],
+  ['oncology', /oncol|cancer|chemo/],
+  ['emergency', /emerg|casualt|a ?& ?e\b|accident|trauma|resus/],
+  ['icu', /\b(icu|hdu)\b|critical|intensive/],
+  ['mch', /\bmch\b|family planning|immuni[sz]|child welfare|maternal and child/],
+  ['maternity', /matern|labou?r|antenatal|postnatal|obstet|gyna?ec|midwi/],
+  ['paediatric', /\bnbu\b|newborn|neonat|paed|pediat|child(?! welfare)/],
+  ['theatre', /theat|operating|anaesth|anesth|recovery/],
+  ['dialysis', /dialys|renal|nephro/],
+  ['radiology', /radiol|imaging|x-?ray|\bct\b|mri|ultrasound|sonogra/],
+  ['endoscopy', /endoscop|gastroscop|colonoscop/],
+  ['dental', /dent|oral/],
+  ['eye', /\beye\b|ophthal|optic|optom/],
+  ['clinic', /./],
+]
+
+/** Kind of a department from its name (see DEPARTMENT_RULES). */
+export function departmentKind(name = '') {
+  const n = String(name).toLowerCase().trim()
+  if (!n) return 'skip'
+  return DEPARTMENT_RULES.find(([, re]) => re.test(n))[0]
+}
+
+/**
+ * Places a hospital starts with. Dispensing pharmacies: outpatient, emergency, maternity, paediatrics, a back-up for
+ * every inpatient, one on every ward (the ward's own shelf, which its nurses also give from), and CCC, TB clinic and
+ * oncology pharmacies when the hospital has those departments. Each pharmacy serves the hospital's own department
+ * names, so prescriptions from them reach it. Department stock for theatre, ICU, dialysis, imaging, endoscopy and any
+ * dental, eye or MCH department. Returns [{ name, kind, departments }].
+ */
+export function setupPlan(wardNames = [], departmentNames = []) {
+  const clean = (list) => [...new Set(list.map((w) => String(w || '').trim()).filter((w) => w.length >= 2))]
+  const wards = clean(wardNames)
+  const depts = clean(departmentNames).filter((d) => !wards.some((w) => w.toLowerCase() === d.toLowerCase()))
+  const of = (kind) => depts.filter((d) => departmentKind(d) === kind)
+  const hasWard = (re) => wards.some((w) => re.test(w.toLowerCase()))
+  const sat = (name, base, kinds) => ({ name, kind: 'satellite', departments: [...new Set([...base, ...kinds.flatMap(of)])] })
+  const own = (kind, name) => (of(kind).length ? [sat(name, [], [kind])] : [])
+  const stock = (kind, name) => (of(kind).length ? of(kind) : [name]).map((n) => ({ name: n, kind: 'department', departments: [] }))
   const plan = [
-    { name: 'Outpatient pharmacy', kind: 'satellite', departments: ['Outpatient'] },
-    { name: 'Emergency pharmacy', kind: 'satellite', departments: ['Emergency', 'Casualty', 'Accident & Emergency'] },
-    { name: 'Maternity pharmacy', kind: 'satellite', departments: ['Maternity', 'Obstetrics & Gynaecology'] },
-    { name: 'Paediatric pharmacy', kind: 'satellite', departments: ['Paediatrics'] },
-    { name: 'Inpatient pharmacy', kind: 'satellite', departments: ['Inpatient'] },
+    sat('Outpatient pharmacy', ['Outpatient', 'General Medicine'], ['clinic']),
+    sat('Emergency pharmacy', ['Emergency', 'Casualty', 'Accident & Emergency'], ['emergency']),
+    sat('Maternity pharmacy', ['Maternity', 'Obstetrics & Gynaecology'], ['maternity']),
+    sat('Paediatric pharmacy', ['Paediatrics'], ['paediatric']),
+    sat('Inpatient pharmacy', ['Inpatient'], []),
+    ...own('art', 'CCC pharmacy'),
+    ...own('tb', 'TB clinic pharmacy'),
+    ...own('oncology', 'Oncology pharmacy'),
     ...wards.map((w) => ({ name: w, kind: 'satellite', departments: [w] })),
-    ...(has(/\b(icu|hdu)\b|critical|intensive/) ? [] : [{ name: 'ICU / HDU', kind: 'department', departments: [] }]),
-    { name: 'Theatre', kind: 'department', departments: [] },
-    { name: 'Dialysis unit', kind: 'department', departments: [] },
-    { name: 'Radiology & Imaging', kind: 'department', departments: [] },
-    { name: 'Endoscopy', kind: 'department', departments: [] },
+    ...(hasWard(/\b(icu|hdu)\b|critical|intensive/) ? [] : stock('icu', 'ICU / HDU')),
+    ...stock('theatre', 'Theatre'),
+    ...stock('dialysis', 'Dialysis unit'),
+    ...stock('radiology', 'Radiology & Imaging'),
+    ...stock('endoscopy', 'Endoscopy'),
+    ...['dental', 'eye', 'mch'].flatMap((k) => of(k).map((n) => ({ name: n, kind: 'department', departments: [] }))),
   ]
   const seen = new Set()
   return plan.filter((p) => { const k = p.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true })

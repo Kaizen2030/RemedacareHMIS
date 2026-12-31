@@ -465,11 +465,11 @@ export function PlacesTab({ hospitalId, places, wards, meds = [], myName, setErr
   }
   // One click: every pharmacy, ward pharmacy and department this hospital needs, each with its drug list
   async function setUpHospital() {
-    if (!window.confirm('Add the pharmacies for Outpatient, Emergency, Maternity, Paediatrics and Inpatient, one on every ward, and stock for Theatre and other departments, each with its drug list?')) return
+    if (!window.confirm('Add the pharmacies for Outpatient, Emergency, Maternity, Paediatrics and Inpatient, one on every ward, CCC, TB and oncology pharmacies if you have those departments, and stock for Theatre, ICU, dialysis, imaging and other departments, each with its drug list?')) return
     setErr(''); setReport(null); setBusy('setup')
     const all = [...places, ...closed]
     const lines = [], missing = new Set()
-    for (const p of setupPlan(wards)) {
+    for (const p of setupPlan(wards, departments)) {
       const had = all.find((x) => x.name.toLowerCase() === p.name.toLowerCase())
       const { error } = had
         ? await supabase.from('stock_locations').update({ kind: p.kind, departments: p.departments, active: true }).eq('id', had.id)

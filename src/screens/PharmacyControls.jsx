@@ -100,7 +100,15 @@ export default function PharmacyControls() {
   )
 }
 
-function Register({ hospitalId, meds, wards, myName, setErr }) {
+/** Names once each, ignoring case and spaces, in the order given. */
+export function uniqueNames(list) {
+  const seen = new Set()
+  return list.map((x) => String(x || '').trim()).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()))
+}
+
+function Register({ hospitalId, meds, wards, places = [], myName, setErr }) {
+  // every place that can hold controlled drugs: wards, satellite pharmacies, theatre, ICU, emergency...
+  const placeNames = uniqueNames([...wards, ...places.map((p) => p.name)])
   const controlled = meds.filter((m) => m.controlled_drug)
   const [med, setMed] = useState('')
   const [loc, setLoc] = useState('Pharmacy')
@@ -124,7 +132,7 @@ function Register({ hospitalId, meds, wards, myName, setErr }) {
   useEffect(() => { if (!types.includes(f.entry_type)) setF((x) => ({ ...x, entry_type: types[0] })) }, [loc]) // eslint-disable-line react-hooks/exhaustive-deps
   const bal = Number(balances.find((b) => b.inventory_id === med && String(b.location).toLowerCase() === loc.toLowerCase())?.balance || 0)
   const preview = cdPreview(bal, f.entry_type, f.quantity, { ...f, patient })
-  const locations = [...new Set(['Pharmacy', ...wards, ...balances.map((b) => b.location)])]
+  const locations = uniqueNames(['Pharmacy', ...placeNames, ...balances.map((b) => b.location)])
   async function save() {
     setErr(''); setMsg('')
     if (preview.problem) { setErr(preview.problem); return }
@@ -171,7 +179,7 @@ function Register({ hospitalId, meds, wards, myName, setErr }) {
           <div><label style={s.label} htmlFor="cd-qty">{f.entry_type === 'balance_check' ? 'Counted quantity' : f.entry_type === 'adjustment' ? 'Quantity (+ or −)' : 'Quantity'}</label><input id="cd-qty" type="number" style={s.input} value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>
           {t.patient && <div><label style={s.label} htmlFor="cd-patient">Patient</label><PatientSearch id="cd-patient" hospitalId={hospitalId} inputStyle={s.input} value={patient} onPick={setPatient} /></div>}
           {t.prescriber && <div><label style={s.label} htmlFor="cd-prescriber">Prescriber</label><input id="cd-prescriber" style={s.input} value={f.prescriber} onChange={(e) => setF({ ...f, prescriber: e.target.value })} /></div>}
-          {t.counterpart && <div><label style={s.label} htmlFor="cd-ward">To ward</label><select id="cd-ward" style={s.input} value={f.counterpart} onChange={(e) => setF({ ...f, counterpart: e.target.value })}><option value="">Choose…</option>{wards.map((w) => <option key={w}>{w}</option>)}</select></div>}
+          {t.counterpart && <div><label style={s.label} htmlFor="cd-ward">To ward or department</label><select id="cd-ward" style={s.input} value={f.counterpart} onChange={(e) => setF({ ...f, counterpart: e.target.value })}><option value="">Choose…</option>{placeNames.filter((w) => w.toLowerCase() !== loc.toLowerCase()).map((w) => <option key={w}>{w}</option>)}</select></div>}
           {f.entry_type === 'receipt' && <div><label style={s.label} htmlFor="cd-supplier">Supplier and invoice</label><input id="cd-supplier" style={s.input} value={f.counterpart} onChange={(e) => setF({ ...f, counterpart: e.target.value })} /></div>}
           <div><label style={s.label} htmlFor="cd-batch">Batch</label><input id="cd-batch" style={s.input} value={f.batch_number} onChange={(e) => setF({ ...f, batch_number: e.target.value })} /></div>
           {(t.reason || f.entry_type === 'balance_check') && <div><label style={s.label} htmlFor="cd-reason">{f.entry_type === 'balance_check' ? 'Explanation (if the count differs)' : 'Reason'}</label><input id="cd-reason" style={s.input} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></div>}

@@ -61,8 +61,11 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
   if (places === undefined) return <div style={{ ...s.card, ...s.sub }} role="status">Loading drugs…</div>
   if (places === null) return <div style={{ ...s.card, ...s.sub }}>{denied ? 'Drug stock is for clinical and pharmacy staff.' : 'Department stock is not installed yet. Run docs/sql/56_department_stock.sql in Supabase.'}</div>
 
-  const own = places.find((p) => same(p.name, department))
-  const supplier = places.find((p) => p.kind === 'satellite' && (p.departments || []).some((d) => same(d, department)))?.name || MAIN
+  // its own shelf, or else the pharmacy that serves this department (Emergency Medicine -> Emergency pharmacy)
+  const named = places.find((p) => same(p.name, department))
+  const servedBy = places.find((p) => p.kind === 'satellite' && !same(p.name, department) && (p.departments || []).some((d) => same(d, department)))
+  const own = named || servedBy
+  const supplier = named ? servedBy?.name || MAIN : MAIN
   const canAdd = isPharm || resolveRole(userRole) === 'Admin'
   async function startHere() {
     setErr('')
@@ -100,6 +103,7 @@ export default function DepartmentDrugs({ hospitalId, department, type, userRole
               style={{ ...s.btn, borderRadius: 0, background: view === k ? C.primary : C.surface, color: view === k ? '#fff' : C.text }}>{l}</button>
           ))}
         </div>
+        {!named && <span style={s.sub}>Your pharmacy: <b style={{ color: C.text }}>{own.name}</b> ·</span>}
         <span style={s.sub}>Supplied by <b style={{ color: C.text }}>{supplier}</b></span>
         {waiting > 0 && view === 'stock' && <Chip tone="blue">{waiting} on the way</Chip>}
       </div>
