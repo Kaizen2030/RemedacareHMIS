@@ -1,3 +1,4 @@
+import { doctorLabel, sameDepartment } from '../../utils/openVisits'
 import ConsultationPrescriptions from './ConsultationPrescriptions'
 import DiagnosisPicker from '../../components/DiagnosisPicker'
 import { ClerkingPaste, ClerkingSections } from '../../components/ClerkingNotes'
@@ -7,6 +8,12 @@ import { labVerdict } from '../../utils/labPatients'
 import SpecialtyAssessment from './SpecialtyAssessment'
 import GrowthPanel, { isUnderFive } from './GrowthPanel'
 import { OrderSetPicker, PatientContinuity } from './PatientContinuity'
+
+/** Doctors of the department the patient is sent to first, then everyone else. */
+function referDoctors(doctors, department) {
+  const here = doctors.filter(d => sameDepartment(d.department, department))
+  return [...here, ...doctors.filter(d => !here.includes(d))]
+}
 
 export default function ConsultationForm({
   form,
@@ -19,6 +26,7 @@ export default function ConsultationForm({
   onCancel = () => {},
   onBookFollowUp = null,
   departmentNames = [],
+  doctors = [],
   referralGroups = [],
   wardsList = [],
   showRx,
@@ -428,10 +436,15 @@ export default function ConsultationForm({
             <label style={styles.label}>Attention / Specialist Name (optional)</label>
             <input
               style={{ ...styles.input, borderColor: '#B4E5D0' }}
-              placeholder="e.g. Dr. Ochieng — Cardiology, or leave blank"
+              placeholder="Choose a doctor, or leave blank for anyone there"
+              aria-label="Refer to doctor"
+              list="consult-refer-doctors"
               value={form.refer_to}
               onChange={e => setForm({ ...form, refer_to: e.target.value })}
             />
+            <datalist id="consult-refer-doctors">
+              {referDoctors(doctors, form.refer_department).map(d => <option key={d.id} value={doctorLabel(d)}>{[d.job_title || d.role, d.department].filter(Boolean).join(' · ')}</option>)}
+            </datalist>
             <div style={{ fontSize: 11, color: '#7B5EA7', marginTop: 4 }}>
               The patient will appear in the {form.refer_department || 'selected department'}'s queue automatically.
             </div>

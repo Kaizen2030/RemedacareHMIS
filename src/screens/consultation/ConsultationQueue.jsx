@@ -1,11 +1,12 @@
-import { useMemo } from 'react'
-import { startedLabel, wardPlace } from '../../utils/openVisits'
+import { useEffect, useMemo, useRef } from 'react'
+import { isForMe, startedLabel, wardPlace } from '../../utils/openVisits'
 
 const AVATAR_COLORS = ['#E1F5EE', '#E3F0FB', '#EAF5EF', '#FFF3DC', '#FCEBEB', '#EAF3DE']
 
 export default function ConsultationQueue({
   visits = [],
   inpatients = [],
+  me = null,
   search = '',
   setSearch = () => {},
   filterSpec = 'All',
@@ -27,14 +28,22 @@ export default function ConsultationQueue({
     return counts
   }, [visits])
 
+  const mine = useMemo(() => visits.filter(v => isForMe(v, me)), [visits, me])
+  // a doctor starts on their own patients; All is one click away
+  const chose = useRef(false)
+  useEffect(() => {
+    if (!chose.current && me && mine.length) { chose.current = true; setFilterSpec('__me') }
+  }, [me, mine.length, setFilterSpec])
+
   const filtered = useMemo(() => {
     return visits.filter(visit => {
+      if (filterSpec === '__me') return isForMe(visit, me) && (visit.patients?.full_name || '').toLowerCase().includes(search.toLowerCase())
       const name = visit.patients?.full_name?.toLowerCase() || ''
       const matchSearch = name.includes(search.toLowerCase()) || visit.visit_number?.includes(search)
       const matchSpec = filterSpec === 'All' || visit.speciality === filterSpec
       return matchSearch && matchSpec
     })
-  }, [visits, search, filterSpec])
+  }, [visits, search, filterSpec, me])
 
   const inpatientsShown = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -73,9 +82,19 @@ export default function ConsultationQueue({
       </div>
 
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
+        {me && (
+          <button
+            type="button"
+            title={`Assigned to you or sent to ${me.department || 'your department'}`}
+            style={{ ...styles.chip, ...(filterSpec === '__me' ? styles.chipActive : {}) }}
+            onClick={() => { chose.current = true; setFilterSpec(filterSpec === '__me' ? 'All' : '__me') }}
+          >
+            For me ({mine.length})
+          </button>
+        )}
         <button
           style={{ ...styles.chip, ...(filterSpec === 'All' ? styles.chipActive : {}) }}
-          onClick={() => setFilterSpec('All')}
+          onClick={() => { chose.current = true; setFilterSpec('All') }}
         >
           All ({visits.length})
         </button>
@@ -83,7 +102,7 @@ export default function ConsultationQueue({
           <button
             key={spec}
             style={{ ...styles.chip, ...(filterSpec === spec ? styles.chipActive : {}) }}
-            onClick={() => setFilterSpec(filterSpec === spec ? 'All' : spec)}
+            onClick={() => { chose.current = true; setFilterSpec(filterSpec === spec ? 'All' : spec) }}
           >
             {spec} ({count})
           </button>

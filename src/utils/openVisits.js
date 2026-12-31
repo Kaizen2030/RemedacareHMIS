@@ -37,3 +37,32 @@ export const startedLabel = (visit, now = new Date()) => {
   const days = Math.round((localMidnight(now) - localMidnight(new Date(visit.created_at))) / 86400000)
   return days === 1 ? 'Since yesterday' : `Since ${new Date(visit.created_at).toLocaleDateString('en-KE', { day: 'numeric', month: 'short' })}`
 }
+
+// ------------------------------------------------------------------ who the doctor is and which patients are theirs
+const plainName = (n) => String(n || '').toLowerCase().replace(/^\s*(dr|doctor|prof)\.?\s+/, '').replace(/\s+/g, ' ').trim()
+const plainDept = (d) => String(d || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+/** General consultation: these doctors see walk-ins with no department yet. */
+export const isGeneralDepartment = (d) => !plainDept(d) || /\b(outpatient|opd|out patient|general (medicine|practice|consultation|opd)|consultation|walk in|gopd)\b/.test(plainDept(d))
+/** A doctor, clinical officer or other prescriber (from the staff role and job title). */
+export const isDoctorStaff = (s) => /doctor|physician|medical officer|clinical officer|consultant|specialist|registrar|surgeon|practitioner|paediatrician|pediatrician|obstetric|gyna?ecolog|anaesthet|anesthet|radiologist|intern\b/i.test(`${s?.role || ''} ${s?.job_title || ''}`)
+/** "Dr. Grace Wanjiru" from a staff record (clinical officers keep their name only). */
+export function doctorLabel(s) {
+  const name = String(s?.full_name || '').trim()
+  if (!name) return ''
+  if (/^dr\.?\s/i.test(name) || /clinical officer/i.test(`${s?.role || ''} ${s?.job_title || ''}`)) return name
+  return `Dr. ${name}`
+}
+/** Same doctor, written with or without "Dr." */
+export const sameDoctor = (a, b) => Boolean(plainName(a)) && plainName(a) === plainName(b)
+/** Same department, ignoring case and punctuation ("Emergency" = "emergency "). */
+export const sameDepartment = (a, b) => Boolean(plainDept(a)) && plainDept(a) === plainDept(b)
+/**
+ * Is this visit for me? Assigned to me by name, sent to my department, or (for general consultation doctors)
+ * a walk-in with no department yet.
+ */
+export function isForMe(visit = {}, me = null) {
+  if (!me?.full_name && !me?.department) return false
+  if (visit.assigned_doctor_name && sameDoctor(visit.assigned_doctor_name, me.full_name)) return true
+  if (me.department && sameDepartment(visit.speciality, me.department)) return true
+  return isGeneralDepartment(me.department) && isGeneralDepartment(visit.speciality)
+}

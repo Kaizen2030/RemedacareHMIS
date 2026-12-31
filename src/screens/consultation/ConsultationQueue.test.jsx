@@ -18,3 +18,30 @@ describe('doctor queue inpatients', () => {
     expect(onSelect).toHaveBeenCalledWith(kevin)
   })
 })
+
+describe('doctor queue for me', () => {
+  it('starts an emergency doctor on emergency patients and their own, with All one click away', async () => {
+    const { isForMe, doctorLabel, isGeneralDepartment } = await import('../../utils/openVisits')
+    const esther = { full_name: 'Esther Mutua', department: 'Emergency', role: 'Medical Officer' }
+    const opd = { full_name: 'Samuel Kimani', department: 'Outpatient', role: 'Medical Officer' }
+    expect(doctorLabel(esther)).toBe('Dr. Esther Mutua')
+    expect(isGeneralDepartment('General OPD')).toBe(true)
+    expect(isForMe({ speciality: 'emergency' }, esther)).toBe(true)
+    expect(isForMe({ speciality: 'Cardiology', assigned_doctor_name: 'Dr. Esther Mutua' }, esther)).toBe(true)
+    expect(isForMe({ speciality: '' }, esther)).toBe(false)
+    expect(isForMe({ speciality: '' }, opd)).toBe(true)
+    expect(isForMe({ speciality: 'Emergency' }, opd)).toBe(false)
+
+    const visits = [
+      { id: 'a', patient_id: 'p1', status: 'Doctor', speciality: 'Emergency', patients: { full_name: 'Kevin Ouma' } },
+      { id: 'b', patient_id: 'p2', status: 'Doctor', speciality: 'ENT', patients: { full_name: 'Mary Wanjiku' } },
+    ]
+    let filter = 'All'
+    const { rerender } = render(<ConsultationQueue visits={visits} me={esther} filterSpec={filter} setFilterSpec={(f) => { filter = f }} />)
+    expect(filter).toBe('__me')
+    rerender(<ConsultationQueue visits={visits} me={esther} filterSpec={filter} setFilterSpec={(f) => { filter = f }} />)
+    expect(screen.getByText('For me (1)')).toBeTruthy()
+    expect(screen.queryByText('Mary Wanjiku')).toBeNull()
+    expect(screen.getByText('Kevin Ouma')).toBeTruthy()
+  })
+})

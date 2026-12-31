@@ -38,7 +38,7 @@ import { notifyError, notifySuccess, notifyWarning } from '../../notifications'
 import usePatientAccessLog from '../../hooks/useAccessLog'
 import { useNarrow } from '../../ui'
 import { priceForPayer } from '../../utils/hospitalConfig'
-import { DOCTOR_STAGES, INPATIENT_STAGES, openSince, sortDoctorQueue } from '../../utils/openVisits'
+import { DOCTOR_STAGES, INPATIENT_STAGES, doctorLabel, isDoctorStaff, isGeneralDepartment, openSince, sortDoctorQueue } from '../../utils/openVisits'
 import { drName, insurerFor, visitPayer } from '../../utils/payer'
 import PayModePicker from '../../components/PayModePicker'
 import HistoryLog from '../../components/HistoryLog'
@@ -111,6 +111,8 @@ export default function Consultation() {
  const [billingStatus, setBillingStatus] = useState(null) // { ok, message, amount }
  const [filterSpec, setFilterSpec] = useState('All')
  const [inpatients, setInpatients] = useState([])
+ const [me, setMe] = useState(null)            // the signed-in person's staff record
+ const [doctors, setDoctors] = useState([])    // every doctor and clinical officer, for referrals
  const [search, setSearch] = useState('')
  const [patientHits, setPatientHits] = useState([])
  const [tab, setTab] = useState('consult')
@@ -514,6 +516,24 @@ const handleRemovePrescriptionRow = index => {
   }
  }
 
+// who is signed in, and every doctor (to refer to a named doctor)
+ useEffect(() => {
+  if (!hospitalId) return undefined
+  let live = true
+  void (async () => {
+   const [{ data: u }, { data: staffRows }] = await Promise.all([
+    supabase.auth.getUser(),
+    supabase.from('staff').select('id, full_name, email, department, role, job_title, status').eq('hospital_id', hospitalId).order('full_name').limit(2000),
+   ])
+   if (!live) return
+   const active = (staffRows || []).filter(x => !['Terminated', 'Deceased', 'Rejected', 'Suspended', 'Resigned'].includes(x.status))
+   setDoctors(active.filter(isDoctorStaff))
+   const email = String(u?.user?.email || '').toLowerCase()
+   setMe(active.find(x => String(x.email || '').toLowerCase() === email) || null)
+  })()
+  return () => { live = false }
+ }, [hospitalId])
+
 async function selectVisit(visit) {
   setSelected(visit)
   setTab(visit._viewOnly ? 'history' : 'consult')
@@ -538,8 +558,9 @@ async function selectVisit(visit) {
    admit_ward: '',
    referral_reason: '',
    follow_up_date: '',
-   doctor_name: visit.assigned_doctor_name || '',
-   speciality: visit.speciality || '',
+   // the doctor who opens the patient is the one seeing them; the visit moves to their department if it had none
+   doctor_name: isDoctorStaff(me) && !visit._viewOnly ? doctorLabel(me) : (visit.assigned_doctor_name || ''),
+   speciality: visit.speciality || (isDoctorStaff(me) && me?.department && !isGeneralDepartment(me.department) ? me.department : ''),
   })
   setRxList([createPrescriptionRow()])
   setLabOrders([{ test_type: '', priority: 'Routine', notes: '', category: 'Haematology' }])
@@ -1502,6 +1523,7 @@ async function handleSave() {
     {(!phone || !selected) && <ConsultationQueue
       visits={visits}
       inpatients={inpatients}
+      me={isDoctorStaff(me) ? me : null}
       search={search}
       setSearch={setSearch}
       filterSpec={filterSpec}
@@ -1810,6 +1832,7 @@ async function handleSave() {
            visitId={selected?.id || null}
            form={form}
            setForm={setForm}
+           doctors={doctors}
            onBookFollowUp={selected?.patient_id ? async ({ inDays, date }) => {
              const ok = window.openConfirmDialog
                ? await window.openConfirmDialog('Open the booking screen now? Save the consultation (or a draft) first — unsaved notes on this screen are lost when you leave.')
