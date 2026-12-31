@@ -14,7 +14,7 @@ const s = {
   primary: { background: C.primary, color: '#fff' },
   secondary: { background: C.surface, color: C.text, border: `1px solid ${C.border}` },
   input: { border: `1px solid ${C.border}`, borderRadius: 7, padding: '8px 10px', fontSize: 12, background: C.surface, color: C.text },
-  stats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', marginBottom: '14px', maxWidth: '1000px' },
+  stats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', marginBottom: '14px' },
   stat: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', padding: '10px 14px' },
   card: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' },
   table: { width: '100%', borderCollapse: 'collapse' },

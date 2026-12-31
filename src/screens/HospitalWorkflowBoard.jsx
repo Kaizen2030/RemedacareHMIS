@@ -11,14 +11,14 @@ const STATUSES = ['Open', 'Pending', 'In Progress', 'Completed', 'Cancelled']
 
 const styles = {
   page: { minHeight: 'var(--screen-h, 100vh)', background: C.bg, color: C.text, fontFamily: typography.fontFamily, padding: '20px 24px' },
-  wrap: { maxWidth: '1200px', margin: '0 auto' },
+  wrap: { width: '100%', boxSizing: 'border-box' },
   header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap', marginBottom: '18px' },
   title: { fontSize: '18px', fontWeight: 700, margin: 0 },
   subtext: { color: C.sub, fontSize: '12px', marginTop: '5px' },
   button: { background: C.primary, color: '#fff', border: 'none', borderRadius: '7px', padding: '8px 12px', fontWeight: 700, cursor: 'pointer', fontSize: '12px' },
   secondaryButton: { background: C.surface, color: C.text, border: `1px solid ${C.border}`, borderRadius: '7px', padding: '8px 12px', fontWeight: 600, cursor: 'pointer', fontSize: '12px' },
   actions: { display: 'flex', gap: '8px', flexWrap: 'wrap' },
-  stats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: '14px', maxWidth: '1000px' },
+  stats: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: '14px' },
   stat: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', padding: '10px 14px' },
   label: { color: C.sub, fontSize: '11px', textTransform: 'uppercase', fontWeight: 700, marginBottom: '5px' },
   value: { fontSize: '21px', fontWeight: 800 },

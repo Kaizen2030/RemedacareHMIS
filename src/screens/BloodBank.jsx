@@ -25,7 +25,7 @@ const css = {
     fontSize: '13px',
     color: C.text,
   },
-  wrap: { padding: '20px 24px', maxWidth: '1400px', margin: '0 auto' },
+  wrap: { padding: '20px 24px', width: '100%', boxSizing: 'border-box' },
   header: {
     display: 'flex',
     justifyContent: 'space-between',
@@ -36,7 +36,7 @@ const css = {
   },
   h1: { fontSize: '18px', fontWeight: 700, margin: 0 },
   subtext: { fontSize: '12px', color: C.sub, marginBottom: '16px' },
-  statsRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px', marginBottom: '14px', maxWidth: '1000px' },
+  statsRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px', marginBottom: '14px' },
   stat: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', padding: '10px 14px' },
   statLbl: { fontSize: '12px', color: C.sub, fontWeight: 500, marginBottom: 0 },
   statVal: { fontSize: '20px', fontWeight: 800, lineHeight: 1.2, marginTop: '2px' },

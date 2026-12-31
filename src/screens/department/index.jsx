@@ -612,7 +612,7 @@ function isVisitForDepartment(department, visit) {
 // ─────────────────────────────────────────────────────────────
 const css = {
   page: { background: '#F9FAFB', fontFamily: "'DM Sans','Segoe UI',sans-serif", color: '#101828' },
-  wrap: { padding: '20px 24px', maxWidth: '1300px', margin: '0 auto' },
+  wrap: { padding: '20px 24px', width: '100%', boxSizing: 'border-box' },
   header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px', gap: '12px', flexWrap: 'wrap' },
   titleRow: { display: 'flex', alignItems: 'center', gap: '12px' },
   iconBox: (bg, color) => ({ width: '48px', height: '48px', borderRadius: '12px', background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '22px', border: `1.5px solid ${color}20` }),
@@ -621,7 +621,7 @@ const css = {
   typeBadge: () => ({ display: 'inline-block', padding: '1px 8px', borderRadius: '4px', background: '#F2F4F7', color: '#344054', fontSize: '11.5px', fontWeight: 700, marginTop: '6px', textTransform: 'capitalize' }),
   backBtn: { padding: '8px 14px', borderRadius: '8px', border: '1px solid #D0D5DD', background: '#fff', color: '#101828', fontSize: '13px', fontWeight: 600, cursor: 'pointer' },
   dangerBtn: { padding: '8px 14px', borderRadius: '8px', border: '1px solid #B42318', background: '#fff', color: '#B42318', fontSize: '13px', fontWeight: 700, cursor: 'pointer' },
-  statRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: '10px', marginBottom: '14px', maxWidth: '1000px' },
+  statRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: '10px', marginBottom: '14px' },
   statCard: () => ({ background: '#fff', border: '1px solid #D0D5DD', borderRadius: '10px', padding: '12px 14px' }),
   statNum: { fontSize: '20px', fontWeight: 800, lineHeight: 1.2, color: '#101828', marginTop: '2px' },
   statLbl: { fontSize: '12px', color: '#344054', fontWeight: 500, marginTop: '2px' },

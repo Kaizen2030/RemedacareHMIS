@@ -57,7 +57,7 @@ const REVIEW_STATUS_COLORS = {
 
 const css = {
  page: { minHeight:'var(--screen-h, 100vh)', background:C.bg, fontFamily:typography.fontFamily, fontSize:'13px', color:C.text },
- wrap: { padding:'20px 24px', maxWidth:'1400px', margin:'0 auto' },
+ wrap: { padding:'20px 24px', width: '100%', boxSizing: 'border-box' },
  header: { display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:'4px' },
  h1: { fontSize:'18px', fontWeight:700, margin:0 },
  subtext: { fontSize:'12px', color:C.sub, marginBottom:'20px' },

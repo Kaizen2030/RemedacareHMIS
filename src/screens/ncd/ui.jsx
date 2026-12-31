@@ -4,7 +4,7 @@ export const TONES = {
   green: [C.successL, C.success], red: [C.dangerL, C.danger], yellow: [C.warnL, C.warn], gray: ['#F2F4F7', '#475467'], blue: ['#EFF8FF', '#175CD3'],
 }
 export const s = {
-  page: { padding: '14px 18px', maxWidth: 1440, margin: '0 auto', color: C.text, fontFamily: typography.fontFamily, fontSize: 13 },
+  page: { padding: '14px 18px', width: '100%', boxSizing: 'border-box', color: C.text, fontFamily: typography.fontFamily, fontSize: 13 },
   card: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: 14 },
   h1: { fontSize: 16, fontWeight: 700, margin: 0, color: C.textStrong },
   h2: { fontSize: 15, margin: '0 0 12px', color: C.textStrong },

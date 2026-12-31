@@ -1181,7 +1181,7 @@ const s = {
   btnDanger: { background: '#FFFFFF', color: '#B42318', border: '1px solid #B42318', padding: '9px 14px', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13, fontFamily: 'inherit' },
   btnBusy: { background: '#F2F4F7', color: '#344054', borderColor: '#D0D5DD', cursor: 'wait' },
   iconBtn: { background: '#FFFFFF', border: '1px solid #D0D5DD', borderRadius: 8, width: 32, height: 32, cursor: 'pointer', color: '#101828', fontSize: 14, flexShrink: 0 },
-  statsRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', marginBottom: '14px', maxWidth: '1000px' },
+  statsRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', marginBottom: '14px' },
   stat: { background: '#FFFFFF', border: '1px solid #D0D5DD', borderRadius: '12px', padding: '10px 14px' },
   statAlarm: {},
   statValue: { fontSize: '20px', fontWeight: 800, lineHeight: 1.2, marginTop: '2px' },

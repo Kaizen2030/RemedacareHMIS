@@ -12,7 +12,7 @@ import { insertDrugs, mergePacks, missingInventoryColumns, withoutColumns, planI
 
 const css = {
  page: { minHeight:'var(--screen-h, 100vh)', background:C.bg, fontFamily:typography.fontFamily, fontSize:'13px', color:C.text },
- wrap: { padding:'14px 18px', maxWidth:'1400px', margin:'0 auto' },
+ wrap: { padding:'14px 18px', width: '100%', boxSizing: 'border-box' },
  header: { display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'6px' },
  h1: { fontSize:'16px', fontWeight:700, margin:0 },
  subtext: { fontSize:'12px', color:C.sub, marginBottom:'18px' },

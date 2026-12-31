@@ -27,7 +27,7 @@ const css = {
     fontSize: '13px',
     color: C.text,
   },
-  wrap: { padding: '20px 24px', maxWidth: '1400px', margin: '0 auto' },
+  wrap: { padding: '20px 24px', width: '100%', boxSizing: 'border-box' },
   header: {
     display: 'flex',
     justifyContent: 'space-between',

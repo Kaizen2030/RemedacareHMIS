@@ -42,7 +42,7 @@ const STATUS_META = {
 
 const css = {
   page: { minHeight: 'var(--screen-h, 100vh)', background: C.bg, color: C.text, fontFamily: typography.fontFamily, fontSize: '13px' },
-  wrap: { padding: '20px 24px', maxWidth: '1520px', margin: '0 auto' },
+  wrap: { padding: '20px 24px', width: '100%', boxSizing: 'border-box' },
   header: { display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '18px' },
   h1: { fontSize: '19px', fontWeight: 800, margin: 0 },
   subtext: { fontSize: '12px', color: C.sub, marginTop: '4px' },
@@ -51,7 +51,7 @@ const css = {
   btnGhost: { background: C.surface, color: C.text, border: `1px solid ${C.border}` },
   btnDanger: { background: C.dangerL, color: C.danger },
   btnSoft: { background: C.primaryL, color: C.primary },
-  statsRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: '10px', marginBottom: '14px', maxWidth: '1000px' },
+  statsRow: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: '10px', marginBottom: '14px' },
   stat: { background: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', padding: '10px 14px' },
   statLbl: { fontSize: '12px', color: C.sub, fontWeight: 500 },
   statVal: { fontSize: '20px', fontWeight: 800, marginTop: '2px', lineHeight: 1.2 },

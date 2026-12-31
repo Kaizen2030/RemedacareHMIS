@@ -64,7 +64,7 @@ const CLOSED_VISIT_STATUSES = ['Completed', 'Discharged', 'Closed', 'Cancelled']
 
 const css = {
   page: { minHeight: 'var(--screen-h, 100vh)', background: C.bg, color: C.text, fontFamily: typography.fontFamily },
-  wrap: { padding: '14px 18px', maxWidth: '1480px', margin: '0 auto' },
+  wrap: { padding: '14px 18px', width: '100%', boxSizing: 'border-box' },
   header: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', marginBottom: '12px', flexWrap: 'wrap' },
   title: { fontSize: '16px', fontWeight: 700, margin: 0, letterSpacing: '-0.02em' },
   subtitle: { fontSize: '12px', color: C.sub, margin: '4px 0 0' },
